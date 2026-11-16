@@ -1,0 +1,68 @@
+"""Application configuration and curated watchlist."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+load_dotenv()
+
+
+@dataclass(frozen=True)
+class WatchlistEntry:
+    """A curated prediction-market series or event to track."""
+
+    series_ticker: str
+    topic: str
+    market_type: str  # "price_buckets" or "binary"
+    spot_asset: str | None = None
+    event_ticker: str | None = None  # Optional: pin a single event instead of all open events
+
+
+@dataclass(frozen=True)
+class Settings:
+    """Runtime settings loaded from environment variables."""
+
+    coingecko_api_key: str
+    kalshi_api_base_url: str
+    collector_cron_hour: int
+    collector_cron_minute: int
+    database_path: Path
+    app_host: str
+    app_port: int
+    start_date_utc: str
+    low_liquidity_volume_threshold: float = 5000.0
+    wide_spread_threshold: float = 0.05
+
+
+def get_settings() -> Settings:
+    """Return application settings from environment variables."""
+    today_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    return Settings(
+        coingecko_api_key=os.getenv("COINGECKO_API_KEY", "").strip(),
+        kalshi_api_base_url=os.getenv(
+            "KALSHI_API_BASE_URL",
+            "https://api.elections.kalshi.com/trade-api/v2",
+        ).rstrip("/"),
+        collector_cron_hour=int(os.getenv("COLLECTOR_CRON_HOUR", "0")),
+        collector_cron_minute=int(os.getenv("COLLECTOR_CRON_MINUTE", "5")),
+        database_path=Path(os.getenv("DATABASE_PATH", "./data/tracker.db")),
+        app_host=os.getenv("APP_HOST", "0.0.0.0"),
+        app_port=int(os.getenv("APP_PORT", "8000")),
+        start_date_utc=os.getenv("TRACKER_START_DATE", today_utc),
+    )
+
+
+# Initial curated watchlist: ETH only (expandable by adding entries here).
+CURATED_WATCHLIST: list[WatchlistEntry] = [
+    WatchlistEntry(
+        series_ticker="KXETHY",
+        topic="ETH",
+        market_type="price_buckets",
+        spot_asset="ethereum",
+    ),
+]

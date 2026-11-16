@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Prediction vs. Reality — Kalshi Tracker</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen antialiased">
+  <div class="max-w-4xl mx-auto px-4 py-8 space-y-6">
+    <!-- Header -->
+    <header class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div>
+        <h1 class="text-xl font-bold tracking-tight text-white">Prediction vs. Reality</h1>
+        <p id="market-subtitle" class="text-sm text-slate-400">Loading market...</p>
+      </div>
+      <div class="flex items-center gap-3">
+        <select
+          id="market-select"
+          onchange="onMarketChange()"
+          class="hidden bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+        ></select>
+        <button
+          id="sync-btn"
+          onclick="triggerSync()"
+          class="px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 disabled:opacity-50 text-sm font-medium text-slate-200 transition"
+        >
+          Refresh
+        </button>
+      </div>
+    </header>
+
+    <!-- Hero Verdict Card -->
+    <section class="bg-slate-900/80 border border-slate-800 rounded-2xl p-6 space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <span
+            id="verdict-badge"
+            class="inline-flex items-center px-3 py-1 rounded-full text-sm font-semibold bg-slate-800 text-slate-300"
+          >
+            Checking...
+          </span>
+          <span id="liquidity-pill" class="hidden px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-500/15 text-amber-300 border border-amber-500/30">
+            Low trading activity — less reliable
+          </span>
+        </div>
+        <span id="latest-date" class="text-xs text-slate-500"></span>
+      </div>
+
+      <p id="verdict-sentence" class="text-lg sm:text-xl font-medium text-slate-100 leading-snug">
+        Loading latest comparison...
+      </p>
+
+      <!-- Side-by-side Comparison -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+        <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-4">
+          <p class="text-xs font-medium uppercase tracking-wider text-indigo-400">Kalshi Predicts</p>
+          <p id="hero-implied" class="mt-1 text-3xl font-bold text-white">—</p>
+        </div>
+        <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-4">
+          <p class="text-xs font-medium uppercase tracking-wider text-emerald-400">Actual Price Today</p>
+          <p id="hero-actual" class="mt-1 text-3xl font-bold text-white">—</p>
+        </div>
+      </div>
+
+      <!-- Plain-English Track Record -->
+      <p id="track-record" class="text-sm text-slate-400 pt-1"></p>
+    </section>
+
+    <!-- Clean 2-Line Chart -->
+    <section class="bg-slate-900/80 border border-slate-800 rounded-2xl p-5">
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="text-sm font-semibold text-slate-200">Prediction vs. Reality Over Time</h2>
+        <span class="text-xs text-slate-500">Daily</span>
+      </div>
+      <div class="relative h-72">
+        <canvas id="price-chart"></canvas>
+      </div>
+    </section>
+
+    <!-- Collapsible Technical Details -->
+    <details class="bg-slate-900/50 border border-slate-800/80 rounded-xl p-4 text-sm text-slate-400">
+      <summary class="cursor-pointer font-medium text-slate-300 select-none">
+        Technical details &amp; accuracy breakdown
+      </summary>
+      <div class="mt-4 space-y-4">
+        <div id="sync-status" class="text-xs text-slate-500"></div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs text-left">
+            <thead class="uppercase text-slate-500 border-b border-slate-800">
+              <tr>
+                <th class="py-2 pr-4">Event</th>
+                <th class="py-2 pr-4">30d Before</th>
+                <th class="py-2 pr-4">7d Before</th>
+                <th class="py-2 pr-4">1d Before</th>
+                <th class="py-2 pr-4">Avg Error</th>
+              </tr>
+            </thead>
+            <tbody id="details-table" class="divide-y divide-slate-800/60 text-slate-300"></tbody>
+          </table>
+        </div>
+      </div>
+    </details>
+  </div>
+
+  <script>
+    let chartInstance = null;
+    let marketsCache = [];
+    let scorecardCache = null;
+
+    const fmtUsd = (v) =>
+      v === null || v === undefined
+        ? "—"
+        : "$" + Number(v).toLocaleString(undefined, { maximumFractionDigits: 0 });
+
+    const fmtSignedUsd = (v) => {
+      if (v === null || v === undefined) return "—";
+      const sign = v >= 0 ? "+" : "-";
+      return `${sign}$${Math.abs(Math.round(v)).toLocaleString()}`;
+    };
+
+    function setVerdict(implied, actual, dateStr, lowLiquidity) {
+      const badge = document.getElementById("verdict-badge");
+      const sentence = document.getElementById("verdict-sentence");
+      const liqPill = document.getElementById("liquidity-pill");
+
+      document.getElementById("hero-implied").textContent = fmtUsd(implied);
+      document.getElementById("hero-actual").textContent = fmtUsd(actual);
+      document.getElementById("latest-date").textContent = dateStr ? `Updated ${dateStr}` : "";
+      liqPill.classList.toggle("hidden", !lowLiquidity);
+
+      if (implied == null || actual == null || actual === 0) {
+        badge.textContent = "Waiting for data";
+        badge.className = "inline-flex items-center px-3 py-1 rounded-full text-sm font-semibold bg-slate-800 text-slate-300";
+        sentence.textContent = "Click Refresh to fetch today's Kalshi prediction and actual price.";
+        return;
+      }
+
+      const diff = implied - actual;
+      const absPct = Math.abs(diff / actual) * 100;
+      const direction = Math.abs(diff) < 1 ? "spot on" : diff > 0 ? "higher" : "lower";
+
+      if (absPct <= 5) {
+        badge.textContent = `Very Close (within ${absPct.toFixed(1)}%)`;
+        badge.className = "inline-flex items-center px-3 py-1 rounded-full text-sm font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30";
+      } else if (absPct <= 15) {
+        badge.textContent = `Somewhat Close (${absPct.toFixed(1)}% off)`;
+        badge.className = "inline-flex items-center px-3 py-1 rounded-full text-sm font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30";
+      } else {
+        badge.textContent = `Far Off (${absPct.toFixed(1)}% off)`;
+        badge.className = "inline-flex items-center px-3 py-1 rounded-full text-sm font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/30";
+      }
+
+      if (direction === "spot on") {
+        sentence.textContent = `Kalshi's prediction (${fmtUsd(implied)}) matches today's actual price (${fmtUsd(actual)}).`;
+      } else {
+        sentence.textContent = `Kalshi predicts ${fmtUsd(implied)} while actual ETH is ${fmtUsd(actual)} — ${fmtUsd(Math.abs(diff))} ${direction}.`;
+      }
+    }
+
+    async function loadHealth() {
+      const res = await fetch("/api/health");
+      const data = await res.json();
+      const el = document.getElementById("sync-status");
+      if (data.latest_run) {
+        const dt = new Date(data.latest_run.ran_at).toLocaleString();
+        el.textContent = `Last synced: ${dt} (${data.latest_run.status}) · Tracking since ${data.start_date_utc}`;
+      } else {
+        el.textContent = `Tracking since ${data.start_date_utc}`;
+      }
+    }
+
+    async function loadMarkets() {
+      const res = await fetch("/api/markets");
+      const data = await res.json();
+      marketsCache = data.markets || [];
+      const sel = document.getElementById("market-select");
+      const prev = sel.value;
+      sel.innerHTML = "";
+      sel.classList.toggle("hidden", marketsCache.length <= 1);
+
+      if (marketsCache.length === 0) {
+        document.getElementById("market-subtitle").textContent = "No markets synced yet";
+        return;
+      }
+
+      for (const m of marketsCache) {
+        const opt = document.createElement("option");
+        opt.value = m.event_ticker;
+        opt.textContent = m.title;
+        sel.appendChild(opt);
+      }
+      if (prev && marketsCache.some((m) => m.event_ticker === prev)) {
+        sel.value = prev;
+      }
+      await loadSnapshots(sel.value);
+    }
+
+    async function onMarketChange() {
+      const ticker = document.getElementById("market-select").value;
+      if (ticker) await loadSnapshots(ticker);
+    }
+
+    async function loadSnapshots(eventTicker) {
+      const res = await fetch(`/api/markets/${encodeURIComponent(eventTicker)}/snapshots`);
+      if (!res.ok) return;
+      const { market, snapshots } = await res.json();
+
+      document.getElementById("market-subtitle").textContent =
+        `${market.title} (${market.event_ticker})`;
+
+      const latest = snapshots.length ? snapshots[snapshots.length - 1] : null;
+      setVerdict(
+        latest ? latest.implied_value : null,
+        latest ? latest.actual_value : null,
+        latest ? latest.date_str : null,
+        latest ? Boolean(latest.low_liquidity) : false
+      );
+
+      updateTrackRecord(eventTicker);
+      renderChart(snapshots);
+    }
+
+    function updateTrackRecord(eventTicker) {
+      const el = document.getElementById("track-record");
+      const sc = (scorecardCache?.markets || []).find((m) => m.event_ticker === eventTicker);
+      if (!sc || sc.mae === null) {
+        el.textContent = "";
+        return;
+      }
+      const daysLabel = sc.snapshots_count === 1 ? "1 day" : `${sc.snapshots_count} days`;
+      el.textContent = `Track record: off by an average of ${fmtUsd(sc.mae)} (${sc.mape.toFixed(1)}%) over ${daysLabel} tracked.`;
+    }
+
+    function renderChart(snapshots) {
+      const ctx = document.getElementById("price-chart").getContext("2d");
+      const labels = snapshots.map((s) => s.date_str);
+      const implied = snapshots.map((s) => s.implied_value);
+      const actual = snapshots.map((s) => s.actual_value);
+
+      if (chartInstance) chartInstance.destroy();
+      chartInstance = new Chart(ctx, {
+        type: "line",
+        data: {
+          labels,
+          datasets: [
+            {
+              label: "Kalshi Prediction",
+              data: implied,
+              borderColor: "#818cf8",
+              backgroundColor: "rgba(129, 140, 248, 0.12)",
+              borderWidth: 2.5,
+              tension: 0.2,
+              pointRadius: 5,
+            },
+            {
+              label: "Actual Price",
+              data: actual,
+              borderColor: "#34d399",
+              backgroundColor: "rgba(52, 211, 153, 0.12)",
+              borderWidth: 2.5,
+              tension: 0.2,
+              pointRadius: 5,
+            },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: "index", intersect: false },
+          plugins: {
+            legend: { labels: { color: "#cbd5e1", usePointStyle: true } },
+          },
+          scales: {
+            x: { ticks: { color: "#94a3b8" }, grid: { color: "rgba(51,65,85,0.35)" } },
+            y: {
+              ticks: {
+                color: "#cbd5e1",
+                callback: (v) => "$" + Number(v).toLocaleString(),
+              },
+              grid: { color: "rgba(51,65,85,0.35)" },
+            },
+          },
+        },
+      });
+    }
+
+    async function loadScorecard() {
+      const res = await fetch("/api/scorecard");
+      scorecardCache = await res.json();
+
+      const tbody = document.getElementById("details-table");
+      tbody.innerHTML = "";
+      const fmtCp = (cp) =>
+        cp && cp.diff !== null ? `${fmtSignedUsd(cp.diff)} (${cp.pct_diff.toFixed(1)}%)` : "—";
+
+      for (const m of scorecardCache.markets || []) {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td class="py-2 pr-4 font-medium text-white">${m.event_ticker}</td>
+          <td class="py-2 pr-4">${fmtCp(m.checkpoints?.["30d"])}</td>
+          <td class="py-2 pr-4">${fmtCp(m.checkpoints?.["7d"])}</td>
+          <td class="py-2 pr-4">${fmtCp(m.checkpoints?.["1d"])}</td>
+          <td class="py-2 pr-4">${m.mae !== null ? `${fmtUsd(m.mae)} (${m.mape?.toFixed(1)}%)` : "—"}</td>
+        `;
+        tbody.appendChild(tr);
+      }
+
+      const selected = document.getElementById("market-select").value;
+      if (selected) updateTrackRecord(selected);
+    }
+
+    async function triggerSync() {
+      const btn = document.getElementById("sync-btn");
+      btn.disabled = true;
+      btn.textContent = "Refreshing...";
+      try {
+        await fetch("/api/sync", { method: "POST" });
+        await refreshAll();
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Refresh";
+      }
+    }
+
+    async function refreshAll() {
+      await Promise.all([loadHealth(), loadScorecard()]);
+      await loadMarkets();
+    }
+
+    refreshAll();
+  </script>
+</body>
+</html>
