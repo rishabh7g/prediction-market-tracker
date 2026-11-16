@@ -82,7 +82,7 @@
     <!-- Collapsible Technical Details -->
     <details class="bg-slate-900/50 border border-slate-800/80 rounded-xl p-4 text-sm text-slate-400">
       <summary class="cursor-pointer font-medium text-slate-300 select-none">
-        Technical details &amp; accuracy breakdown
+        More details
       </summary>
       <div class="mt-4 space-y-4">
         <div id="sync-status" class="text-xs text-slate-500"></div>
@@ -181,6 +181,12 @@
       }
     }
 
+    function friendlyName(market) {
+      if (market.topic === "AUD/INR") return "AUD to INR Exchange Rate";
+      if (market.topic === "ETH") return "Ethereum (ETH) — Year-End";
+      return market.title || market.topic;
+    }
+
     async function loadMarkets() {
       const res = await fetch("/api/markets");
       const data = await res.json();
@@ -198,7 +204,7 @@
       for (const m of marketsCache) {
         const opt = document.createElement("option");
         opt.value = m.event_ticker;
-        opt.textContent = m.title;
+        opt.textContent = friendlyName(m);
         sel.appendChild(opt);
       }
       if (prev && marketsCache.some((m) => m.event_ticker === prev)) {
@@ -218,8 +224,7 @@
       const { market, snapshots } = await res.json();
       currentTopic = market.topic || "ETH";
 
-      document.getElementById("market-subtitle").textContent =
-        `${market.title} (${market.event_ticker})`;
+      document.getElementById("market-subtitle").textContent = friendlyName(market);
 
       const latest = snapshots.length ? snapshots[snapshots.length - 1] : null;
       setVerdict(
