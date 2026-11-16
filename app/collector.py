@@ -7,8 +7,15 @@ from datetime import datetime, timezone
 from typing import Any
 
 from app.clients.coingecko import CoinGeckoClient
+from app.clients.frankfurter import FrankfurterClient
 from app.clients.kalshi import KalshiClient
-from app.config import CURATED_WATCHLIST, Settings, WatchlistEntry
+from app.config import (
+    CURATED_CROSS_RATES,
+    CURATED_WATCHLIST,
+    CrossRateEntry,
+    Settings,
+    WatchlistEntry,
+)
 from app.db import Database
 from app.pricing import (
     BucketQuote,
@@ -138,6 +145,86 @@ def _sync_price_bucket_event(
     return written
 
 
+def _pick_latest_active_event(markets: list[dict[str, Any]]) -> tuple[str | None, list[dict[str, Any]]]:
+    """Group markets by event_ticker and return the latest active event's markets."""
+    by_event: dict[str, list[dict[str, Any]]] = {}
+    for m in markets:
+        ev = m.get("event_ticker")
+        if ev and _is_market_active(m):
+            by_event.setdefault(ev, []).append(m)
+    if not by_event:
+        return None, []
+    latest_ev = sorted(by_event.keys())[-1]
+    return latest_ev, by_event[latest_ev]
+
+
+def _sync_cross_rate_pair(
+    cross: CrossRateEntry,
+    kalshi: KalshiClient,
+    frankfurter: FrankfurterClient,
+    now_ts: int,
+    today_str: str,
+    db: Database,
+    settings: Settings,
+) -> int:
+    """Compute implied leg1 * leg2 cross rate and pair with Frankfurter spot rate."""
+    leg1_all = kalshi.list_series_markets(cross.leg1_series)
+    leg2_all = kalshi.list_series_markets(cross.leg2_series)
+    ev1, leg1_mkts = _pick_latest_active_event(leg1_all)
+    ev2, leg2_mkts = _pick_latest_active_event(leg2_all)
+
+    if not leg1_mkts or not leg2_mkts:
+        logger.info("No active events for cross pair %s (%s, %s)", cross.event_ticker, ev1, ev2)
+        return 0
+
+    db.upsert_market(
+        {
+            "event_ticker": cross.event_ticker,
+            "series_ticker": f"{cross.leg1_series}*{cross.leg2_series}",
+            "title": cross.title,
+            "topic": cross.topic,
+            "source": "kalshi",
+            "market_type": "price_buckets",
+            "status": "active",
+            "close_time": leg1_mkts[0].get("close_time") or leg2_mkts[0].get("close_time"),
+            "result_value": None,
+        }
+    )
+
+    res1 = compute_implied_price(
+        [quote_from_market(m) for m in leg1_mkts],
+        low_liq_volume_threshold=settings.low_liquidity_volume_threshold,
+        wide_spread_threshold=settings.wide_spread_threshold,
+    )
+    res2 = compute_implied_price(
+        [quote_from_market(m) for m in leg2_mkts],
+        low_liq_volume_threshold=settings.low_liquidity_volume_threshold,
+        wide_spread_threshold=settings.wide_spread_threshold,
+    )
+    if res1 is None or res2 is None:
+        return 0
+
+    actual_rate = frankfurter.get_latest_rate(cross.base_currency, cross.quote_currency)
+    implied_cross = round(res1.implied_value * res2.implied_value, 4)
+
+    db.upsert_snapshot(
+        {
+            "date_str": today_str,
+            "ts": now_ts,
+            "source": "kalshi",
+            "topic": cross.topic,
+            "event_ticker": cross.event_ticker,
+            "implied_value": implied_cross,
+            "actual_value": actual_rate,
+            "volume": round(res1.total_volume + res2.total_volume, 2),
+            "avg_spread": round(max(res1.avg_spread, res2.avg_spread), 4),
+            "low_liquidity": res1.low_liquidity or res2.low_liquidity,
+            "raw_prob_sum": round(min(res1.raw_prob_sum, res2.raw_prob_sum), 4),
+        }
+    )
+    return 1
+
+
 def run_daily_collection(db: Database, settings: Settings) -> dict[str, Any]:
     """Run one full daily sync across the curated watchlist."""
     start_date_str = db.get_or_set_start_date(settings.start_date_utc)
@@ -149,6 +236,7 @@ def run_daily_collection(db: Database, settings: Settings) -> dict[str, Any]:
 
     kalshi = KalshiClient(settings.kalshi_api_base_url)
     coingecko = CoinGeckoClient(settings.coingecko_api_key)
+    frankfurter = FrankfurterClient()
 
     events_synced = 0
     snapshots_written = 0
@@ -197,6 +285,20 @@ def run_daily_collection(db: Database, settings: Settings) -> dict[str, Any]:
                 events_synced += 1
                 snapshots_written += written
 
+        for cross in CURATED_CROSS_RATES:
+            written = _sync_cross_rate_pair(
+                cross=cross,
+                kalshi=kalshi,
+                frankfurter=frankfurter,
+                now_ts=now_ts,
+                today_str=today_str,
+                db=db,
+                settings=settings,
+            )
+            if written:
+                events_synced += 1
+                snapshots_written += written
+
         db.record_collector_run(
             status="ok",
             events_synced=events_synced,
@@ -226,3 +328,4 @@ def run_daily_collection(db: Database, settings: Settings) -> dict[str, Any]:
     finally:
         kalshi.close()
         coingecko.close()
+        frankfurter.close()

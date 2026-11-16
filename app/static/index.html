@@ -108,15 +108,24 @@
     let chartInstance = null;
     let marketsCache = [];
     let scorecardCache = null;
+    let currentTopic = "ETH";
 
-    const fmtUsd = (v) =>
-      v === null || v === undefined
-        ? "—"
-        : "$" + Number(v).toLocaleString(undefined, { maximumFractionDigits: 0 });
+    const isInr = () => currentTopic === "AUD/INR";
 
-    const fmtSignedUsd = (v) => {
+    const fmtValue = (v) => {
+      if (v === null || v === undefined) return "—";
+      if (isInr()) {
+        return "₹" + Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      }
+      return "$" + Number(v).toLocaleString(undefined, { maximumFractionDigits: 0 });
+    };
+
+    const fmtSignedValue = (v) => {
       if (v === null || v === undefined) return "—";
       const sign = v >= 0 ? "+" : "-";
+      if (isInr()) {
+        return `${sign}₹${Math.abs(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      }
       return `${sign}$${Math.abs(Math.round(v)).toLocaleString()}`;
     };
 
@@ -125,8 +134,8 @@
       const sentence = document.getElementById("verdict-sentence");
       const liqPill = document.getElementById("liquidity-pill");
 
-      document.getElementById("hero-implied").textContent = fmtUsd(implied);
-      document.getElementById("hero-actual").textContent = fmtUsd(actual);
+      document.getElementById("hero-implied").textContent = fmtValue(implied);
+      document.getElementById("hero-actual").textContent = fmtValue(actual);
       document.getElementById("latest-date").textContent = dateStr ? `Updated ${dateStr}` : "";
       liqPill.classList.toggle("hidden", !lowLiquidity);
 
@@ -139,7 +148,8 @@
 
       const diff = implied - actual;
       const absPct = Math.abs(diff / actual) * 100;
-      const direction = Math.abs(diff) < 1 ? "spot on" : diff > 0 ? "higher" : "lower";
+      const thresholdSpotOn = isInr() ? 0.05 : 1;
+      const direction = Math.abs(diff) < thresholdSpotOn ? "spot on" : diff > 0 ? "higher" : "lower";
 
       if (absPct <= 5) {
         badge.textContent = `Very Close (within ${absPct.toFixed(1)}%)`;
@@ -153,9 +163,9 @@
       }
 
       if (direction === "spot on") {
-        sentence.textContent = `Kalshi's prediction (${fmtUsd(implied)}) matches today's actual price (${fmtUsd(actual)}).`;
+        sentence.textContent = `Kalshi's prediction (${fmtValue(implied)}) matches today's actual ${currentTopic} (${fmtValue(actual)}).`;
       } else {
-        sentence.textContent = `Kalshi predicts ${fmtUsd(implied)} while actual ETH is ${fmtUsd(actual)} — ${fmtUsd(Math.abs(diff))} ${direction}.`;
+        sentence.textContent = `Kalshi predicts ${fmtValue(implied)} while actual ${currentTopic} is ${fmtValue(actual)} — ${fmtValue(Math.abs(diff))} ${direction}.`;
       }
     }
 
@@ -206,6 +216,7 @@
       const res = await fetch(`/api/markets/${encodeURIComponent(eventTicker)}/snapshots`);
       if (!res.ok) return;
       const { market, snapshots } = await res.json();
+      currentTopic = market.topic || "ETH";
 
       document.getElementById("market-subtitle").textContent =
         `${market.title} (${market.event_ticker})`;
@@ -230,7 +241,7 @@
         return;
       }
       const daysLabel = sc.snapshots_count === 1 ? "1 day" : `${sc.snapshots_count} days`;
-      el.textContent = `Track record: off by an average of ${fmtUsd(sc.mae)} (${sc.mape.toFixed(1)}%) over ${daysLabel} tracked.`;
+      el.textContent = `Track record: off by an average of ${fmtValue(sc.mae)} (${sc.mape.toFixed(1)}%) over ${daysLabel} tracked.`;
     }
 
     function renderChart(snapshots) {
@@ -277,7 +288,7 @@
             y: {
               ticks: {
                 color: "#cbd5e1",
-                callback: (v) => "$" + Number(v).toLocaleString(),
+                callback: (v) => (isInr() ? "₹" : "$") + Number(v).toLocaleString(),
               },
               grid: { color: "rgba(51,65,85,0.35)" },
             },
@@ -293,16 +304,24 @@
       const tbody = document.getElementById("details-table");
       tbody.innerHTML = "";
       const fmtCp = (cp) =>
-        cp && cp.diff !== null ? `${fmtSignedUsd(cp.diff)} (${cp.pct_diff.toFixed(1)}%)` : "—";
+        cp && cp.diff !== null ? `${fmtSignedValue(cp.diff)} (${cp.pct_diff.toFixed(1)}%)` : "—";
 
       for (const m of scorecardCache.markets || []) {
+        const prefix = m.topic === "AUD/INR" ? "₹" : "$";
+        const decimals = m.topic === "AUD/INR" ? 2 : 0;
+        const fmtRowVal = (v) =>
+          v === null || v === undefined ? "—" : prefix + Number(v).toLocaleString(undefined, { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+        const fmtRowSigned = (v) =>
+          v === null || v === undefined ? "—" : `${v >= 0 ? "+" : "-"}${prefix}${Math.abs(v).toLocaleString(undefined, { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}`;
+        const fmtRowCp = (cp) =>
+          cp && cp.diff !== null ? `${fmtRowSigned(cp.diff)} (${cp.pct_diff.toFixed(1)}%)` : "—";
         const tr = document.createElement("tr");
         tr.innerHTML = `
           <td class="py-2 pr-4 font-medium text-white">${m.event_ticker}</td>
-          <td class="py-2 pr-4">${fmtCp(m.checkpoints?.["30d"])}</td>
-          <td class="py-2 pr-4">${fmtCp(m.checkpoints?.["7d"])}</td>
-          <td class="py-2 pr-4">${fmtCp(m.checkpoints?.["1d"])}</td>
-          <td class="py-2 pr-4">${m.mae !== null ? `${fmtUsd(m.mae)} (${m.mape?.toFixed(1)}%)` : "—"}</td>
+          <td class="py-2 pr-4">${fmtRowCp(m.checkpoints?.["30d"])}</td>
+          <td class="py-2 pr-4">${fmtRowCp(m.checkpoints?.["7d"])}</td>
+          <td class="py-2 pr-4">${fmtRowCp(m.checkpoints?.["1d"])}</td>
+          <td class="py-2 pr-4">${m.mae !== null ? `${fmtRowVal(m.mae)} (${m.mape?.toFixed(1)}%)` : "—"}</td>
         `;
         tbody.appendChild(tr);
       }

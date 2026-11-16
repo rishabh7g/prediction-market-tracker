@@ -44,3 +44,20 @@ def test_quote_from_market_parses_dollars_fields():
     assert q.prob == 0.30
     assert round(q.spread, 4) == 0.02
     assert q.volume == 12345.67
+
+
+def test_implied_price_from_threshold_ladder():
+    # Cumulative P(X > K) ladder: step = 0.01
+    # S(0.66) = 0.90 -> 0.10 below 0.66 (mid 0.655)
+    # S(0.67) = 0.50 -> 0.40 in [0.66, 0.67] (mid 0.665)
+    # S(0.68) = 0.10 -> 0.40 in [0.67, 0.68] (mid 0.675)
+    #                    0.10 above 0.68 (mid 0.685)
+    buckets = [
+        BucketQuote("greater", 0.66, None, 0.90, 0.01, 2000.0),
+        BucketQuote("greater", 0.67, None, 0.50, 0.01, 2000.0),
+        BucketQuote("greater", 0.68, None, 0.10, 0.01, 2000.0),
+    ]
+    res = compute_implied_price(buckets)
+    assert res is not None
+    assert res.implied_value == 0.67
+    assert res.low_liquidity is False

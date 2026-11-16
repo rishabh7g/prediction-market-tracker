@@ -24,6 +24,19 @@ class WatchlistEntry:
 
 
 @dataclass(frozen=True)
+class CrossRateEntry:
+    """A derived cross-rate market computed from two Kalshi FX series (leg1 * leg2)."""
+
+    event_ticker: str
+    title: str
+    topic: str
+    leg1_series: str  # e.g. KXAUDUSDAD
+    leg2_series: str  # e.g. KXUSDINRAD
+    base_currency: str  # e.g. AUD
+    quote_currency: str  # e.g. INR
+
+
+@dataclass(frozen=True)
 class Settings:
     """Runtime settings loaded from environment variables."""
 
@@ -57,12 +70,24 @@ def get_settings() -> Settings:
     )
 
 
-# Initial curated watchlist: ETH only (expandable by adding entries here).
+# Initial curated watchlist (expandable by adding entries here).
 CURATED_WATCHLIST: list[WatchlistEntry] = [
     WatchlistEntry(
         series_ticker="KXETHY",
         topic="ETH",
         market_type="price_buckets",
         spot_asset="ethereum",
+    ),
+]
+
+CURATED_CROSS_RATES: list[CrossRateEntry] = [
+    CrossRateEntry(
+        event_ticker="KALSHI-AUDINR-DAILY",
+        title="AUD to INR Exchange Rate (AUD/USD × USD/INR)",
+        topic="AUD/INR",
+        leg1_series="KXAUDUSDAD",
+        leg2_series="KXUSDINRAD",
+        base_currency="AUD",
+        quote_currency="INR",
     ),
 ]
