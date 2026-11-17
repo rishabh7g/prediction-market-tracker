@@ -146,8 +146,31 @@ def _sync_price_bucket_event(
     return written
 
 
-def _pick_latest_active_event(markets: list[dict[str, Any]]) -> tuple[str | None, list[dict[str, Any]]]:
-    """Group markets by event_ticker and return the latest active event's markets."""
+def _parse_close_ts(market: dict[str, Any]) -> float:
+    raw = market.get("close_time") or ""
+    if not raw:
+        return float("inf")
+    try:
+        return datetime.fromisoformat(str(raw).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return float("inf")
+
+
+def _format_event_period(market: dict[str, Any]) -> str:
+    raw = market.get("close_time") or ""
+    if not raw:
+        return ""
+    try:
+        dt = datetime.fromisoformat(str(raw).replace("Z", "+00:00")).astimezone(timezone.utc)
+        return dt.strftime("%b %Y")
+    except ValueError:
+        return ""
+
+
+def _pick_nearest_active_event(
+    markets: list[dict[str, Any]],
+) -> tuple[str | None, list[dict[str, Any]]]:
+    """Group active markets by event_ticker and return the soonest-closing event."""
     by_event: dict[str, list[dict[str, Any]]] = {}
     for m in markets:
         ev = m.get("event_ticker")
@@ -155,7 +178,28 @@ def _pick_latest_active_event(markets: list[dict[str, Any]]) -> tuple[str | None
             by_event.setdefault(ev, []).append(m)
     if not by_event:
         return None, []
-    latest_ev = sorted(by_event.keys())[-1]
+    nearest_ev = min(
+        by_event.keys(),
+        key=lambda ev: min(_parse_close_ts(m) for m in by_event[ev]),
+    )
+    return nearest_ev, by_event[nearest_ev]
+
+
+def _pick_latest_active_event(
+    markets: list[dict[str, Any]],
+) -> tuple[str | None, list[dict[str, Any]]]:
+    """Group active markets by event_ticker and return the latest-closing event."""
+    by_event: dict[str, list[dict[str, Any]]] = {}
+    for m in markets:
+        ev = m.get("event_ticker")
+        if ev and _is_market_active(m):
+            by_event.setdefault(ev, []).append(m)
+    if not by_event:
+        return None, []
+    latest_ev = max(
+        by_event.keys(),
+        key=lambda ev: max(_parse_close_ts(m) for m in by_event[ev]),
+    )
     return latest_ev, by_event[latest_ev]
 
 
@@ -251,13 +295,14 @@ def _sync_indirect_signals(
                 if direction == "up"
                 else "Headwind for ETH" if direction == "down" else "Neutral for ETH"
             )
+            diff_label = "flat vs. today" if abs(diff_pct) < 0.5 else f"{diff_pct:+.1f}% vs. today"
             db.upsert_signal(
                 {
                     "topic": "ETH",
                     "signal_key": "btc_outlook",
                     "date_str": today_str,
-                    "label": "Bitcoin Outlook",
-                    "reading_text": f"${btc_res.implied_value:,.0f} ({diff_pct:+.1f}% vs spot)",
+                    "label": "Bitcoin Outlook · Year-End",
+                    "reading_text": f"${btc_res.implied_value:,.0f} ({diff_label})",
                     "impact_text": impact,
                     "impact_direction": direction,
                     "raw_value": btc_res.implied_value,
@@ -268,10 +313,10 @@ def _sync_indirect_signals(
 
     # 2. Fed Rate Decision (shared by ETH & AUD/INR)
     try:
-        fed_all = [m for m in kalshi.list_series_markets("KXFEDDECISION") if _is_market_active(m)]
-        if fed_all:
-            earliest_ev = sorted({m["event_ticker"] for m in fed_all if m.get("event_ticker")})[0]
-            fed_mkts = [m for m in fed_all if m.get("event_ticker") == earliest_ev]
+        _, fed_mkts = _pick_nearest_active_event(kalshi.list_series_markets("KXFEDDECISION"))
+        if fed_mkts:
+            period_lbl = _format_event_period(fed_mkts[0])
+            fed_label = f"Fed Rate Outlook · {period_lbl}" if period_lbl else "Fed Rate Outlook"
             cut_p = sum(
                 (quote_from_market(m).prob or 0.0)
                 for m in fed_mkts
@@ -293,9 +338,9 @@ def _sync_indirect_signals(
                 hold_pct = round(hold_p / total * 100)
                 hike_pct = max(0, 100 - cut_pct - hold_pct)
                 reading = (
-                    f"{cut_pct}% cut odds"
+                    f"{cut_pct}% chance of a cut"
                     if cut_pct >= hike_pct and cut_pct >= 20
-                    else f"{hold_pct}% hold · {hike_pct}% hike"
+                    else f"{hike_pct}% hike · {hold_pct}% hold"
                 )
                 eth_dir = "up" if cut_pct >= 40 else "down" if hike_pct >= 30 else "neutral"
                 eth_imp = (
@@ -314,7 +359,7 @@ def _sync_indirect_signals(
                         "topic": "ETH",
                         "signal_key": "fed_decision",
                         "date_str": today_str,
-                        "label": "Fed Rate Outlook",
+                        "label": fed_label,
                         "reading_text": reading,
                         "impact_text": eth_imp,
                         "impact_direction": eth_dir,
@@ -326,7 +371,7 @@ def _sync_indirect_signals(
                         "topic": "AUD/INR",
                         "signal_key": "fed_decision",
                         "date_str": today_str,
-                        "label": "Fed Rate Outlook",
+                        "label": fed_label,
                         "reading_text": reading,
                         "impact_text": fx_imp,
                         "impact_direction": fx_dir,
@@ -338,29 +383,37 @@ def _sync_indirect_signals(
 
     # 3. US Monthly Inflation (KXCPI)
     try:
-        cpi_all = [m for m in kalshi.list_series_markets("KXCPI") if _is_market_active(m)]
-        if cpi_all:
-            earliest_ev = sorted({m["event_ticker"] for m in cpi_all if m.get("event_ticker")})[0]
-            cpi_mkts = [m for m in cpi_all if m.get("event_ticker") == earliest_ev]
+        _, cpi_mkts = _pick_nearest_active_event(kalshi.list_series_markets("KXCPI"))
+        if cpi_mkts:
+            period_lbl = _format_event_period(cpi_mkts[0])
+            cpi_label = f"US Inflation · {period_lbl}" if period_lbl else "US Inflation"
             cpi_res = compute_implied_price([quote_from_market(m) for m in cpi_mkts])
             if cpi_res is not None:
                 val = cpi_res.implied_value
                 eth_dir = "up" if val <= 0.2 else "down" if val >= 0.35 else "neutral"
                 eth_imp = (
-                    "Cooling inflation helps"
+                    "Cooling prices help ETH"
                     if eth_dir == "up"
                     else "Hot inflation headwind" if eth_dir == "down" else "Steady inflation"
                 )
-                for topic, imp in (("ETH", eth_imp), ("AUD/INR", "Shapes Fed rate path")):
+                fx_imp = (
+                    "Eases Fed hike pressure"
+                    if val <= 0.2
+                    else "Keeps Fed pressure on" if val >= 0.35 else "Steady rate outlook"
+                )
+                for topic, imp, d_dir in (
+                    ("ETH", eth_imp, eth_dir),
+                    ("AUD/INR", fx_imp, "up" if val <= 0.2 else "down" if val >= 0.35 else "neutral"),
+                ):
                     db.upsert_signal(
                         {
                             "topic": topic,
                             "signal_key": "us_inflation",
                             "date_str": today_str,
-                            "label": "US Monthly Inflation",
-                            "reading_text": f"{val:.2f}% MoM expected",
+                            "label": cpi_label,
+                            "reading_text": f"{val:.2f}% monthly rise",
                             "impact_text": imp,
-                            "impact_direction": eth_dir if topic == "ETH" else "neutral",
+                            "impact_direction": d_dir,
                             "raw_value": val,
                         }
                     )
@@ -369,10 +422,16 @@ def _sync_indirect_signals(
 
     # 4. US Crude Oil Supply (for AUD/INR)
     try:
-        oil_all = [m for m in kalshi.list_series_markets("KXEIACRUDEW") if _is_market_active(m)]
-        if oil_all:
-            earliest_ev = sorted({m["event_ticker"] for m in oil_all if m.get("event_ticker")})[0]
-            oil_mkts = [m for m in oil_all if m.get("event_ticker") == earliest_ev]
+        _, oil_mkts = _pick_nearest_active_event(kalshi.list_series_markets("KXEIACRUDEW"))
+        if oil_mkts:
+            oil_dt = ""
+            try:
+                oil_dt = datetime.fromisoformat(
+                    str(oil_mkts[0].get("close_time", "")).replace("Z", "+00:00")
+                ).strftime("%d %b")
+            except ValueError:
+                pass
+            oil_label = f"US Crude Supply · {oil_dt}" if oil_dt else "US Crude Supply"
             oil_res = compute_implied_price([quote_from_market(m) for m in oil_mkts])
             if oil_res is not None:
                 db.upsert_signal(
@@ -380,9 +439,9 @@ def _sync_indirect_signals(
                         "topic": "AUD/INR",
                         "signal_key": "crude_oil",
                         "date_str": today_str,
-                        "label": "US Crude Supply",
+                        "label": oil_label,
                         "reading_text": f"{oil_res.implied_value:.1f}M barrels",
-                        "impact_text": "Oil costs affect INR",
+                        "impact_text": "Higher oil can weaken INR",
                         "impact_direction": "neutral",
                         "raw_value": oil_res.implied_value,
                     }
@@ -408,6 +467,10 @@ def run_weekly_insights(db: Database, settings: Settings, force: bool = False) -
     try:
         for market in db.list_markets():
             ev = market["event_ticker"]
+            snapshots = db.get_snapshots(ev)
+            if not snapshots or snapshots[-1].get("low_liquidity"):
+                # Do not ask Gemini to narrate thin/empty orderbook noise
+                continue
             if not force:
                 latest = db.get_latest_weekly_insight(ev)
                 if latest and latest.get("created_at"):
@@ -415,7 +478,6 @@ def run_weekly_insights(db: Database, settings: Settings, force: bool = False) -
                     days_elapsed = (now_dt.date() - last_dt.astimezone(timezone.utc).date()).days
                     if days_elapsed < settings.gemini_interval_days:
                         continue
-            snapshots = db.get_snapshots(ev)
             signals = db.get_latest_signals(market["topic"])
 
             top_buckets: list[str] = []

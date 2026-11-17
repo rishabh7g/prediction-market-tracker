@@ -1,6 +1,8 @@
-const CACHE_NAME = "prediction-tracker-v1";
+const CACHE_NAME = "prediction-tracker-v2";
 const SHELL_ASSETS = [
   "/",
+  "/static/styles.css",
+  "/static/vendor/chart.umd.min.js",
   "/static/manifest.webmanifest",
   "/static/icon-192.png",
   "/static/icon-512.png"
@@ -27,29 +29,13 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
 
   const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;
 
-  // Network-first for API responses (with cache fallback when offline)
-  if (url.pathname.startsWith("/api/")) {
-    event.respondWith(
-      fetch(request)
-        .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
-          return res;
-        })
-        .catch(() => caches.match(request))
-    );
-    return;
-  }
-
-  // Network-first for app shell so UI updates show up immediately, with offline fallback
   event.respondWith(
     fetch(request)
       .then((res) => {
-        if (url.origin === self.location.origin) {
-          const copy = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
-        }
+        const copy = res.clone();
+        caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
         return res;
       })
       .catch(() => caches.match(request))
