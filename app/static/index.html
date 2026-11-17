@@ -144,15 +144,6 @@
       return "$" + Number(v).toLocaleString(undefined, { maximumFractionDigits: 0 });
     };
 
-    const fmtSignedValue = (v) => {
-      if (v === null || v === undefined) return "—";
-      const sign = v >= 0 ? "+" : "-";
-      if (isInr()) {
-        return `${sign}₹${Math.abs(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-      }
-      return `${sign}$${Math.abs(Math.round(v)).toLocaleString()}`;
-    };
-
     function setVerdict(implied, actual, dateStr, lowLiquidity) {
       const badge = document.getElementById("verdict-badge");
       const sentence = document.getElementById("verdict-sentence");
@@ -375,8 +366,6 @@
 
       const tbody = document.getElementById("details-table");
       tbody.innerHTML = "";
-      const fmtCp = (cp) =>
-        cp && cp.diff !== null ? `${fmtSignedValue(cp.diff)} (${cp.pct_diff.toFixed(1)}%)` : "—";
 
       for (const m of scorecardCache.markets || []) {
         const prefix = m.topic === "AUD/INR" ? "₹" : "$";

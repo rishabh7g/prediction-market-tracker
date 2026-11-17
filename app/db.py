@@ -312,11 +312,3 @@ class Database:
                 (event_ticker,),
             ).fetchone()
             return dict(row) if row else None
-
-    def has_weekly_insight(self, event_ticker: str, week_str: str) -> bool:
-        with self.connect() as conn:
-            row = conn.execute(
-                "SELECT 1 FROM weekly_insights WHERE event_ticker = ? AND week_str = ?",
-                (event_ticker, week_str),
-            ).fetchone()
-            return row is not None
