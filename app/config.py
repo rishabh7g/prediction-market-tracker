@@ -41,6 +41,8 @@ class Settings:
     """Runtime settings loaded from environment variables."""
 
     coingecko_api_key: str
+    gemini_api_key: str
+    gemini_model: str
     kalshi_api_base_url: str
     collector_cron_hour: int
     collector_cron_minute: int
@@ -57,6 +59,8 @@ def get_settings() -> Settings:
     today_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     return Settings(
         coingecko_api_key=os.getenv("COINGECKO_API_KEY", "").strip(),
+        gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
+        gemini_model=os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip(),
         kalshi_api_base_url=os.getenv(
             "KALSHI_API_BASE_URL",
             "https://api.elections.kalshi.com/trade-api/v2",

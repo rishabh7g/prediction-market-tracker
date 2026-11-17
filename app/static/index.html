@@ -84,6 +84,25 @@
       </div>
     </section>
 
+    <!-- Weekly AI Takeaway (shown when available) -->
+    <section id="insight-section" class="hidden bg-slate-900/80 border border-indigo-500/30 rounded-2xl p-5 space-y-2">
+      <div class="flex items-center justify-between">
+        <h2 class="text-sm font-semibold text-indigo-300">Weekly Takeaway</h2>
+        <span id="insight-week" class="text-xs text-slate-500">Updated weekly</span>
+      </div>
+      <p id="insight-catalyst" class="text-sm text-slate-200 leading-relaxed"></p>
+      <p id="insight-distribution" class="text-sm text-slate-400 leading-relaxed"></p>
+    </section>
+
+    <!-- Indirect Signals ("What's Behind This?") -->
+    <section id="signals-section" class="hidden space-y-3">
+      <div class="flex items-center justify-between">
+        <h2 class="text-sm font-semibold text-slate-300">What's Behind This?</h2>
+        <span class="text-xs text-slate-500">Related market signals</span>
+      </div>
+      <div id="signals-grid" class="grid grid-cols-1 sm:grid-cols-3 gap-3"></div>
+    </section>
+
     <!-- Collapsible Technical Details -->
     <details class="bg-slate-900/50 border border-slate-800/80 rounded-xl p-4 text-sm text-slate-400">
       <summary class="cursor-pointer font-medium text-slate-300 select-none">
@@ -226,7 +245,7 @@
     async function loadSnapshots(eventTicker) {
       const res = await fetch(`/api/markets/${encodeURIComponent(eventTicker)}/snapshots`);
       if (!res.ok) return;
-      const { market, snapshots } = await res.json();
+      const { market, snapshots, signals, weekly_insight } = await res.json();
       currentTopic = market.topic || "ETH";
 
       document.getElementById("market-subtitle").textContent = friendlyName(market);
@@ -241,6 +260,49 @@
 
       updateTrackRecord(eventTicker);
       renderChart(snapshots);
+      renderSignals(signals || []);
+      renderWeeklyInsight(weekly_insight);
+    }
+
+    function renderSignals(signals) {
+      const sec = document.getElementById("signals-section");
+      const grid = document.getElementById("signals-grid");
+      grid.innerHTML = "";
+      if (!signals.length) {
+        sec.classList.add("hidden");
+        return;
+      }
+      sec.classList.remove("hidden");
+      for (const s of signals) {
+        const badgeCls =
+          s.impact_direction === "up"
+            ? "text-emerald-300"
+            : s.impact_direction === "down"
+            ? "text-rose-300"
+            : "text-slate-400";
+        const arrow =
+          s.impact_direction === "up" ? "↑ " : s.impact_direction === "down" ? "↓ " : "• ";
+        const card = document.createElement("div");
+        card.className = "bg-slate-900/70 border border-slate-800 rounded-xl p-4 space-y-1";
+        card.innerHTML = `
+          <p class="text-xs font-medium text-slate-400">${s.label}</p>
+          <p class="text-base font-semibold text-white">${s.reading_text}</p>
+          <p class="text-xs ${badgeCls}">${arrow}${s.impact_text}</p>
+        `;
+        grid.appendChild(card);
+      }
+    }
+
+    function renderWeeklyInsight(insight) {
+      const sec = document.getElementById("insight-section");
+      if (!insight) {
+        sec.classList.add("hidden");
+        return;
+      }
+      sec.classList.remove("hidden");
+      document.getElementById("insight-week").textContent = `Weekly (${insight.week_str})`;
+      document.getElementById("insight-catalyst").textContent = insight.catalyst_text;
+      document.getElementById("insight-distribution").textContent = insight.distribution_text;
     }
 
     function updateTrackRecord(eventTicker) {

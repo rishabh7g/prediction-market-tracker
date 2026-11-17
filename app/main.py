@@ -14,7 +14,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.collector import run_daily_collection
+from app.collector import run_daily_collection, run_weekly_insights
 from app.config import Settings, get_settings
 from app.db import Database
 from app.metrics import compute_aggregate_scorecard, compute_market_scorecard
@@ -54,15 +54,30 @@ async def lifespan(_app: FastAPI):
         id="daily_kalshi_sync",
         replace_existing=True,
     )
+    scheduler.add_job(
+        lambda: run_weekly_insights(db, settings),
+        trigger=CronTrigger(
+            day_of_week="sun",
+            hour=settings.collector_cron_hour,
+            minute=(settings.collector_cron_minute + 10) % 60,
+            timezone="UTC",
+        ),
+        id="weekly_gemini_insights",
+        replace_existing=True,
+    )
     scheduler.start()
     logger.info(
-        "Scheduled daily collector at %02d:%02d UTC",
+        "Scheduled daily collector at %02d:%02d UTC and weekly Gemini insights on Sundays",
         settings.collector_cron_hour,
         settings.collector_cron_minute,
     )
 
     if not db.list_markets():
         threading.Thread(target=_run_sync_locked, daemon=True).start()
+    elif settings.gemini_api_key:
+        threading.Thread(
+            target=lambda: run_weekly_insights(db, settings), daemon=True
+        ).start()
 
     try:
         yield
@@ -108,7 +123,14 @@ def get_market_snapshots(event_ticker: str) -> dict[str, Any]:
     if not market:
         raise HTTPException(status_code=404, detail="Market not found")
     snapshots = db.get_snapshots(event_ticker)
-    return {"market": market, "snapshots": snapshots}
+    signals = db.get_latest_signals(market["topic"])
+    weekly_insight = db.get_latest_weekly_insight(event_ticker)
+    return {
+        "market": market,
+        "snapshots": snapshots,
+        "signals": signals,
+        "weekly_insight": weekly_insight,
+    }
 
 
 @app.get("/api/scorecard")
@@ -128,3 +150,8 @@ def get_scorecard() -> dict[str, Any]:
 @app.post("/api/sync")
 def trigger_sync() -> dict[str, Any]:
     return _run_sync_locked()
+
+
+@app.post("/api/insights/weekly")
+def trigger_weekly_insights() -> dict[str, Any]:
+    return run_weekly_insights(db, settings, force=True)

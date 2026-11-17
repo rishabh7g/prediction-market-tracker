@@ -8,6 +8,7 @@ from typing import Any
 
 from app.clients.coingecko import CoinGeckoClient
 from app.clients.frankfurter import FrankfurterClient
+from app.clients.gemini import GeminiClient
 from app.clients.kalshi import KalshiClient
 from app.config import (
     CURATED_CROSS_RATES,
@@ -225,6 +226,232 @@ def _sync_cross_rate_pair(
     return 1
 
 
+def _sync_indirect_signals(
+    kalshi: KalshiClient,
+    coingecko: CoinGeckoClient,
+    today_str: str,
+    db: Database,
+    settings: Settings,
+) -> None:
+    """Fetch indirect macro/crypto signals from Kalshi and store plain-English cards."""
+    # 1. Bitcoin Year-End Outlook (for ETH)
+    try:
+        _, btc_mkts = _pick_latest_active_event(kalshi.list_series_markets("KXBTCY"))
+        btc_res = compute_implied_price(
+            [quote_from_market(m) for m in btc_mkts],
+            low_liq_volume_threshold=settings.low_liquidity_volume_threshold,
+            wide_spread_threshold=settings.wide_spread_threshold,
+        )
+        btc_spot = coingecko.get_spot_price("bitcoin")
+        if btc_res and btc_spot:
+            diff_pct = (btc_res.implied_value - btc_spot) / btc_spot * 100.0
+            direction = "up" if diff_pct >= 2.0 else "down" if diff_pct <= -2.0 else "neutral"
+            impact = (
+                "Supportive for ETH"
+                if direction == "up"
+                else "Headwind for ETH" if direction == "down" else "Neutral for ETH"
+            )
+            db.upsert_signal(
+                {
+                    "topic": "ETH",
+                    "signal_key": "btc_outlook",
+                    "date_str": today_str,
+                    "label": "Bitcoin Outlook",
+                    "reading_text": f"${btc_res.implied_value:,.0f} ({diff_pct:+.1f}% vs spot)",
+                    "impact_text": impact,
+                    "impact_direction": direction,
+                    "raw_value": btc_res.implied_value,
+                }
+            )
+    except Exception:
+        logger.warning("Failed syncing KXBTCY signal", exc_info=True)
+
+    # 2. Fed Rate Decision (shared by ETH & AUD/INR)
+    try:
+        fed_all = [m for m in kalshi.list_series_markets("KXFEDDECISION") if _is_market_active(m)]
+        if fed_all:
+            earliest_ev = sorted({m["event_ticker"] for m in fed_all if m.get("event_ticker")})[0]
+            fed_mkts = [m for m in fed_all if m.get("event_ticker") == earliest_ev]
+            cut_p = sum(
+                (quote_from_market(m).prob or 0.0)
+                for m in fed_mkts
+                if "-C" in str(m.get("ticker", ""))
+            )
+            hike_p = sum(
+                (quote_from_market(m).prob or 0.0)
+                for m in fed_mkts
+                if "-H2" in str(m.get("ticker", ""))
+            )
+            hold_p = sum(
+                (quote_from_market(m).prob or 0.0)
+                for m in fed_mkts
+                if str(m.get("ticker", "")).endswith("-H0")
+            )
+            total = cut_p + hike_p + hold_p
+            if total > 0:
+                cut_pct = round(cut_p / total * 100)
+                hold_pct = round(hold_p / total * 100)
+                hike_pct = max(0, 100 - cut_pct - hold_pct)
+                reading = (
+                    f"{cut_pct}% cut odds"
+                    if cut_pct >= hike_pct and cut_pct >= 20
+                    else f"{hold_pct}% hold · {hike_pct}% hike"
+                )
+                eth_dir = "up" if cut_pct >= 40 else "down" if hike_pct >= 30 else "neutral"
+                eth_imp = (
+                    "Supportive for ETH"
+                    if eth_dir == "up"
+                    else "Headwind for ETH" if eth_dir == "down" else "Neutral for ETH"
+                )
+                fx_dir = "up" if cut_pct >= 40 else "down" if hike_pct >= 30 else "neutral"
+                fx_imp = (
+                    "Tends to lift AUD/INR"
+                    if fx_dir == "up"
+                    else "Pressures AUD/INR" if fx_dir == "down" else "Neutral for AUD/INR"
+                )
+                db.upsert_signal(
+                    {
+                        "topic": "ETH",
+                        "signal_key": "fed_decision",
+                        "date_str": today_str,
+                        "label": "Fed Rate Outlook",
+                        "reading_text": reading,
+                        "impact_text": eth_imp,
+                        "impact_direction": eth_dir,
+                        "raw_value": float(cut_pct),
+                    }
+                )
+                db.upsert_signal(
+                    {
+                        "topic": "AUD/INR",
+                        "signal_key": "fed_decision",
+                        "date_str": today_str,
+                        "label": "Fed Rate Outlook",
+                        "reading_text": reading,
+                        "impact_text": fx_imp,
+                        "impact_direction": fx_dir,
+                        "raw_value": float(cut_pct),
+                    }
+                )
+    except Exception:
+        logger.warning("Failed syncing KXFEDDECISION signal", exc_info=True)
+
+    # 3. US Monthly Inflation (KXCPI)
+    try:
+        cpi_all = [m for m in kalshi.list_series_markets("KXCPI") if _is_market_active(m)]
+        if cpi_all:
+            earliest_ev = sorted({m["event_ticker"] for m in cpi_all if m.get("event_ticker")})[0]
+            cpi_mkts = [m for m in cpi_all if m.get("event_ticker") == earliest_ev]
+            cpi_res = compute_implied_price([quote_from_market(m) for m in cpi_mkts])
+            if cpi_res is not None:
+                val = cpi_res.implied_value
+                eth_dir = "up" if val <= 0.2 else "down" if val >= 0.35 else "neutral"
+                eth_imp = (
+                    "Cooling inflation helps"
+                    if eth_dir == "up"
+                    else "Hot inflation headwind" if eth_dir == "down" else "Steady inflation"
+                )
+                for topic, imp in (("ETH", eth_imp), ("AUD/INR", "Shapes Fed rate path")):
+                    db.upsert_signal(
+                        {
+                            "topic": topic,
+                            "signal_key": "us_inflation",
+                            "date_str": today_str,
+                            "label": "US Monthly Inflation",
+                            "reading_text": f"{val:.2f}% MoM expected",
+                            "impact_text": imp,
+                            "impact_direction": eth_dir if topic == "ETH" else "neutral",
+                            "raw_value": val,
+                        }
+                    )
+    except Exception:
+        logger.warning("Failed syncing KXCPI signal", exc_info=True)
+
+    # 4. US Crude Oil Supply (for AUD/INR)
+    try:
+        oil_all = [m for m in kalshi.list_series_markets("KXEIACRUDEW") if _is_market_active(m)]
+        if oil_all:
+            earliest_ev = sorted({m["event_ticker"] for m in oil_all if m.get("event_ticker")})[0]
+            oil_mkts = [m for m in oil_all if m.get("event_ticker") == earliest_ev]
+            oil_res = compute_implied_price([quote_from_market(m) for m in oil_mkts])
+            if oil_res is not None:
+                db.upsert_signal(
+                    {
+                        "topic": "AUD/INR",
+                        "signal_key": "crude_oil",
+                        "date_str": today_str,
+                        "label": "US Crude Supply",
+                        "reading_text": f"{oil_res.implied_value:.1f}M barrels",
+                        "impact_text": "Oil costs affect INR",
+                        "impact_direction": "neutral",
+                        "raw_value": oil_res.implied_value,
+                    }
+                )
+    except Exception:
+        logger.warning("Failed syncing KXEIACRUDEW signal", exc_info=True)
+
+
+def run_weekly_insights(db: Database, settings: Settings, force: bool = False) -> dict[str, Any]:
+    """Generate once-a-week Gemini plain-English insights for each tracked market."""
+    if not settings.gemini_api_key:
+        return {"status": "skipped", "reason": "GEMINI_API_KEY not configured"}
+
+    now_dt = datetime.now(timezone.utc)
+    iso = now_dt.isocalendar()
+    week_str = f"{iso.year}-W{iso.week:02d}"
+
+    kalshi = KalshiClient(settings.kalshi_api_base_url)
+    gemini = GeminiClient(settings.gemini_api_key, model=settings.gemini_model)
+    generated = 0
+
+    try:
+        for market in db.list_markets():
+            ev = market["event_ticker"]
+            if not force and db.has_weekly_insight(ev, week_str):
+                continue
+            snapshots = db.get_snapshots(ev)
+            signals = db.get_latest_signals(market["topic"])
+
+            top_buckets: list[str] = []
+            if market["series_ticker"] == "KXETHY":
+                ev_mkts = [
+                    m
+                    for m in kalshi.list_series_markets("KXETHY")
+                    if m.get("event_ticker") == ev
+                ]
+                scored = []
+                for m in ev_mkts:
+                    q = quote_from_market(m)
+                    if q.prob is not None and q.prob > 0.03:
+                        scored.append((q.prob, m.get("yes_sub_title") or m.get("ticker", "")))
+                for p, label in sorted(scored, reverse=True)[:4]:
+                    top_buckets.append(f"- {label}: {p * 100:.0f}% chance")
+
+            insight = gemini.generate_weekly_insight(
+                topic=market["topic"],
+                market_title=market["title"],
+                snapshots=snapshots,
+                signals=signals,
+                top_buckets=top_buckets,
+            )
+            if insight:
+                db.upsert_weekly_insight(
+                    event_ticker=ev,
+                    week_str=week_str,
+                    catalyst_text=insight["catalyst"],
+                    distribution_text=insight["distribution"],
+                )
+                generated += 1
+
+        return {"status": "ok", "week": week_str, "generated": generated}
+    except Exception as exc:
+        logger.exception("Weekly Gemini insight run failed")
+        return {"status": "error", "message": str(exc)}
+    finally:
+        kalshi.close()
+        gemini.close()
+
+
 def run_daily_collection(db: Database, settings: Settings) -> dict[str, Any]:
     """Run one full daily sync across the curated watchlist."""
     start_date_str = db.get_or_set_start_date(settings.start_date_utc)
@@ -298,6 +525,14 @@ def run_daily_collection(db: Database, settings: Settings) -> dict[str, Any]:
             if written:
                 events_synced += 1
                 snapshots_written += written
+
+        _sync_indirect_signals(
+            kalshi=kalshi,
+            coingecko=coingecko,
+            today_str=today_str,
+            db=db,
+            settings=settings,
+        )
 
         db.record_collector_run(
             status="ok",

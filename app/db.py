@@ -54,6 +54,29 @@ CREATE TABLE IF NOT EXISTS collector_runs (
     message TEXT
 );
 
+CREATE TABLE IF NOT EXISTS signals (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    topic TEXT NOT NULL,
+    signal_key TEXT NOT NULL,
+    date_str TEXT NOT NULL,
+    label TEXT NOT NULL,
+    reading_text TEXT NOT NULL,
+    impact_text TEXT NOT NULL,
+    impact_direction TEXT NOT NULL DEFAULT 'neutral',
+    raw_value REAL,
+    UNIQUE(topic, signal_key, date_str)
+);
+
+CREATE TABLE IF NOT EXISTS weekly_insights (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_ticker TEXT NOT NULL,
+    week_str TEXT NOT NULL,
+    catalyst_text TEXT NOT NULL,
+    distribution_text TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE(event_ticker, week_str)
+);
+
 CREATE INDEX IF NOT EXISTS idx_snapshots_event_date
     ON snapshots(event_ticker, date_str);
 """
@@ -207,3 +230,93 @@ class Database:
                 "SELECT * FROM collector_runs ORDER BY id DESC LIMIT 1"
             ).fetchone()
             return dict(row) if row else None
+
+    def upsert_signal(self, signal: dict[str, Any]) -> None:
+        with self.connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO signals (
+                    topic, signal_key, date_str, label, reading_text,
+                    impact_text, impact_direction, raw_value
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(topic, signal_key, date_str) DO UPDATE SET
+                    label = excluded.label,
+                    reading_text = excluded.reading_text,
+                    impact_text = excluded.impact_text,
+                    impact_direction = excluded.impact_direction,
+                    raw_value = excluded.raw_value
+                """,
+                (
+                    signal["topic"],
+                    signal["signal_key"],
+                    signal["date_str"],
+                    signal["label"],
+                    signal["reading_text"],
+                    signal["impact_text"],
+                    signal.get("impact_direction", "neutral"),
+                    signal.get("raw_value"),
+                ),
+            )
+
+    def get_latest_signals(self, topic: str) -> list[dict[str, Any]]:
+        with self.connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT s.*
+                FROM signals s
+                INNER JOIN (
+                    SELECT signal_key, MAX(date_str) AS max_date
+                    FROM signals
+                    WHERE topic = ?
+                    GROUP BY signal_key
+                ) latest
+                ON s.signal_key = latest.signal_key AND s.date_str = latest.max_date
+                WHERE s.topic = ?
+                ORDER BY s.id ASC
+                """,
+                (topic, topic),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def upsert_weekly_insight(
+        self,
+        event_ticker: str,
+        week_str: str,
+        catalyst_text: str,
+        distribution_text: str,
+    ) -> None:
+        now_iso = datetime.now(timezone.utc).isoformat()
+        with self.connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO weekly_insights (
+                    event_ticker, week_str, catalyst_text, distribution_text, created_at
+                ) VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(event_ticker, week_str) DO UPDATE SET
+                    catalyst_text = excluded.catalyst_text,
+                    distribution_text = excluded.distribution_text,
+                    created_at = excluded.created_at
+                """,
+                (event_ticker, week_str, catalyst_text, distribution_text, now_iso),
+            )
+
+    def get_latest_weekly_insight(self, event_ticker: str) -> dict[str, Any] | None:
+        with self.connect() as conn:
+            row = conn.execute(
+                """
+                SELECT * FROM weekly_insights
+                WHERE event_ticker = ?
+                ORDER BY week_str DESC, id DESC
+                LIMIT 1
+                """,
+                (event_ticker,),
+            ).fetchone()
+            return dict(row) if row else None
+
+    def has_weekly_insight(self, event_ticker: str, week_str: str) -> bool:
+        with self.connect() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM weekly_insights WHERE event_ticker = ? AND week_str = ?",
+                (event_ticker, week_str),
+            ).fetchone()
+            return row is not None
