@@ -54,27 +54,51 @@ async def lifespan(_app: FastAPI):
         id="daily_kalshi_sync",
         replace_existing=True,
     )
-    scheduler.add_job(
-        lambda: run_weekly_insights(db, settings),
-        trigger=CronTrigger(
-            day_of_week="sun",
-            hour=settings.collector_cron_hour,
-            minute=(settings.collector_cron_minute + 10) % 60,
-            timezone="UTC",
-        ),
-        id="weekly_gemini_insights",
-        replace_existing=True,
-    )
+    if settings.gemini_frequency == "daily":
+        scheduler.add_job(
+            lambda: run_weekly_insights(db, settings),
+            trigger=CronTrigger(
+                hour=settings.gemini_cron_hour,
+                minute=settings.gemini_cron_minute,
+                timezone="UTC",
+            ),
+            id="gemini_insights",
+            replace_existing=True,
+        )
+        logger.info(
+            "Scheduled daily Gemini insights at %02d:%02d UTC",
+            settings.gemini_cron_hour,
+            settings.gemini_cron_minute,
+        )
+    elif settings.gemini_frequency == "weekly":
+        scheduler.add_job(
+            lambda: run_weekly_insights(db, settings),
+            trigger=CronTrigger(
+                day_of_week=settings.gemini_day_of_week,
+                hour=settings.gemini_cron_hour,
+                minute=settings.gemini_cron_minute,
+                timezone="UTC",
+            ),
+            id="gemini_insights",
+            replace_existing=True,
+        )
+        logger.info(
+            "Scheduled weekly Gemini insights (%s %02d:%02d UTC)",
+            settings.gemini_day_of_week,
+            settings.gemini_cron_hour,
+            settings.gemini_cron_minute,
+        )
+
     scheduler.start()
     logger.info(
-        "Scheduled daily collector at %02d:%02d UTC and weekly Gemini insights on Sundays",
+        "Scheduled daily collector at %02d:%02d UTC",
         settings.collector_cron_hour,
         settings.collector_cron_minute,
     )
 
     if not db.list_markets():
         threading.Thread(target=_run_sync_locked, daemon=True).start()
-    elif settings.gemini_api_key:
+    elif settings.gemini_api_key and settings.gemini_frequency != "off":
         threading.Thread(
             target=lambda: run_weekly_insights(db, settings), daemon=True
         ).start()
