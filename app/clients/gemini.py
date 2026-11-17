@@ -14,13 +14,16 @@ class GeminiClient:
 
     BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
 
-    def __init__(self, api_key: str, model: str = "gemini-2.5-flash", timeout: float = 30.0) -> None:
+    def __init__(self, api_key: str, model: str = "gemini-3.8-flash", timeout: float = 30.0) -> None:
         self.api_key = api_key
         self.model = model
         self._client = httpx.Client(
             base_url=self.BASE_URL,
             timeout=timeout,
-            headers={"Content-Type": "application/json"},
+            headers={
+                "Content-Type": "application/json",
+                "x-goog-api-key": api_key,
+            },
         )
 
     def close(self) -> None:
@@ -71,7 +74,6 @@ class GeminiClient:
 
         resp = self._client.post(
             f"/models/{self.model}:generateContent",
-            params={"key": self.api_key},
             json=payload,
         )
         resp.raise_for_status()
