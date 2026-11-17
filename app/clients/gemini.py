@@ -14,7 +14,7 @@ class GeminiClient:
 
     BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
 
-    def __init__(self, api_key: str, model: str = "gemini-3.8-flash", timeout: float = 30.0) -> None:
+    def __init__(self, api_key: str, model: str = "gemini-flash-latest", timeout: float = 30.0) -> None:
         self.api_key = api_key
         self.model = model
         self._client = httpx.Client(

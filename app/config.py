@@ -63,7 +63,7 @@ def get_settings() -> Settings:
     return Settings(
         coingecko_api_key=os.getenv("COINGECKO_API_KEY", "").strip(),
         gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
-        gemini_model=os.getenv("GEMINI_MODEL", "gemini-3.8-flash").strip(),
+        gemini_model=os.getenv("GEMINI_MODEL", "gemini-flash-latest").strip(),
         gemini_interval_days=int(os.getenv("GEMINI_INTERVAL_DAYS", "4")),
         gemini_cron_hour=int(os.getenv("GEMINI_CRON_HOUR", "0")),
         gemini_cron_minute=int(os.getenv("GEMINI_CRON_MINUTE", "15")),
