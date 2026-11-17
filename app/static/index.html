@@ -245,7 +245,7 @@
     }
 
     async function loadHealth() {
-      const res = await fetch("/api/health");
+      const res = await fetch("/api/health", { cache: "no-store" });
       const data = await res.json();
       const el = document.getElementById("sync-status");
       if (data.latest_run) {
@@ -257,7 +257,7 @@
     }
 
     async function loadMarkets() {
-      const res = await fetch("/api/markets");
+      const res = await fetch("/api/markets", { cache: "no-store" });
       const data = await res.json();
       marketsCache = data.markets || [];
       if (!marketsCache.length) {
@@ -272,7 +272,7 @@
     }
 
     async function loadSnapshots(eventTicker) {
-      const res = await fetch(`/api/markets/${encodeURIComponent(eventTicker)}/snapshots`);
+      const res = await fetch(`/api/markets/${encodeURIComponent(eventTicker)}/snapshots`, { cache: "no-store" });
       if (!res.ok) return;
       const { market, snapshots, signals, weekly_insight } = await res.json();
       currentTopic = market.topic || "ETH";
@@ -489,6 +489,12 @@
     }
 
     refreshAll();
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") {
+        refreshAll();
+      }
+    });
 
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {

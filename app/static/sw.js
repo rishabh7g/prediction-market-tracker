@@ -1,4 +1,4 @@
-const CACHE_NAME = "prediction-tracker-v2";
+const CACHE_NAME = "prediction-tracker-v3";
 const SHELL_ASSETS = [
   "/",
   "/static/styles.css",
@@ -31,8 +31,13 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
+  const fetchReq =
+    url.pathname === "/" || url.pathname.startsWith("/api/")
+      ? new Request(request, { cache: "no-store" })
+      : request;
+
   event.respondWith(
-    fetch(request)
+    fetch(fetchReq)
       .then((res) => {
         const copy = res.clone();
         caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
