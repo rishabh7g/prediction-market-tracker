@@ -43,8 +43,7 @@ class Settings:
     coingecko_api_key: str
     gemini_api_key: str
     gemini_model: str
-    gemini_frequency: str  # "weekly", "daily", or "off"
-    gemini_day_of_week: str
+    gemini_interval_days: int  # Run every N days (0 = disabled)
     gemini_cron_hour: int
     gemini_cron_minute: int
     kalshi_api_base_url: str
@@ -65,8 +64,7 @@ def get_settings() -> Settings:
         coingecko_api_key=os.getenv("COINGECKO_API_KEY", "").strip(),
         gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
         gemini_model=os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip(),
-        gemini_frequency=os.getenv("GEMINI_FREQUENCY", "weekly").strip().lower(),
-        gemini_day_of_week=os.getenv("GEMINI_DAY_OF_WEEK", "sun").strip().lower(),
+        gemini_interval_days=int(os.getenv("GEMINI_INTERVAL_DAYS", "4")),
         gemini_cron_hour=int(os.getenv("GEMINI_CRON_HOUR", "0")),
         gemini_cron_minute=int(os.getenv("GEMINI_CRON_MINUTE", "15")),
         kalshi_api_base_url=os.getenv(

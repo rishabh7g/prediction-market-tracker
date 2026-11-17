@@ -84,11 +84,11 @@
       </div>
     </section>
 
-    <!-- Weekly AI Takeaway (shown when available) -->
+    <!-- AI Takeaway (shown when available) -->
     <section id="insight-section" class="hidden bg-slate-900/80 border border-indigo-500/30 rounded-2xl p-5 space-y-2">
       <div class="flex items-center justify-between">
-        <h2 class="text-sm font-semibold text-indigo-300">Weekly Takeaway</h2>
-        <span id="insight-week" class="text-xs text-slate-500">Updated weekly</span>
+        <h2 class="text-sm font-semibold text-indigo-300">Market Takeaway</h2>
+        <span id="insight-week" class="text-xs text-slate-500"></span>
       </div>
       <p id="insight-catalyst" class="text-sm text-slate-200 leading-relaxed"></p>
       <p id="insight-distribution" class="text-sm text-slate-400 leading-relaxed"></p>
@@ -300,8 +300,7 @@
         return;
       }
       sec.classList.remove("hidden");
-      const isDaily = /^\d{4}-\d{2}-\d{2}$/.test(insight.week_str || "");
-      document.getElementById("insight-week").textContent = `${isDaily ? "Daily" : "Weekly"} (${insight.week_str})`;
+      document.getElementById("insight-week").textContent = `Updated ${insight.week_str}`;
       document.getElementById("insight-catalyst").textContent = insight.catalyst_text;
       document.getElementById("insight-distribution").textContent = insight.distribution_text;
     }

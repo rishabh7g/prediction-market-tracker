@@ -392,18 +392,14 @@ def _sync_indirect_signals(
 
 
 def run_weekly_insights(db: Database, settings: Settings, force: bool = False) -> dict[str, Any]:
-    """Generate Gemini plain-English insights on the configured frequency (weekly/daily/off)."""
-    if settings.gemini_frequency == "off":
-        return {"status": "skipped", "reason": "GEMINI_FREQUENCY is off"}
+    """Generate Gemini plain-English insights every N days (default: 4; 0 = disabled)."""
+    if settings.gemini_interval_days <= 0:
+        return {"status": "skipped", "reason": "GEMINI_INTERVAL_DAYS <= 0"}
     if not settings.gemini_api_key:
         return {"status": "skipped", "reason": "GEMINI_API_KEY not configured"}
 
     now_dt = datetime.now(timezone.utc)
-    if settings.gemini_frequency == "daily":
-        period_str = now_dt.strftime("%Y-%m-%d")
-    else:
-        iso = now_dt.isocalendar()
-        period_str = f"{iso.year}-W{iso.week:02d}"
+    today_str = now_dt.strftime("%Y-%m-%d")
 
     kalshi = KalshiClient(settings.kalshi_api_base_url)
     gemini = GeminiClient(settings.gemini_api_key, model=settings.gemini_model)
@@ -412,8 +408,13 @@ def run_weekly_insights(db: Database, settings: Settings, force: bool = False) -
     try:
         for market in db.list_markets():
             ev = market["event_ticker"]
-            if not force and db.has_weekly_insight(ev, period_str):
-                continue
+            if not force:
+                latest = db.get_latest_weekly_insight(ev)
+                if latest and latest.get("created_at"):
+                    last_dt = datetime.fromisoformat(latest["created_at"])
+                    days_elapsed = (now_dt.date() - last_dt.astimezone(timezone.utc).date()).days
+                    if days_elapsed < settings.gemini_interval_days:
+                        continue
             snapshots = db.get_snapshots(ev)
             signals = db.get_latest_signals(market["topic"])
 
@@ -442,13 +443,13 @@ def run_weekly_insights(db: Database, settings: Settings, force: bool = False) -
             if insight:
                 db.upsert_weekly_insight(
                     event_ticker=ev,
-                    week_str=period_str,
+                    week_str=today_str,
                     catalyst_text=insight["catalyst"],
                     distribution_text=insight["distribution"],
                 )
                 generated += 1
 
-        return {"status": "ok", "period": period_str, "frequency": settings.gemini_frequency, "generated": generated}
+        return {"status": "ok", "date": today_str, "interval_days": settings.gemini_interval_days, "generated": generated}
     except Exception as exc:
         logger.exception("Weekly Gemini insight run failed")
         return {"status": "error", "message": str(exc)}
