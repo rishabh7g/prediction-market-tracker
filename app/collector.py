@@ -10,10 +10,13 @@ from app.clients.coingecko import CoinGeckoClient
 from app.clients.frankfurter import FrankfurterClient
 from app.clients.gemini import GeminiClient
 from app.clients.kalshi import KalshiClient
+from app.clients.yahoo import YahooFinanceClient
 from app.config import (
     CURATED_CROSS_RATES,
+    CURATED_ROLLING_SERIES,
     CURATED_WATCHLIST,
     CrossRateEntry,
+    RollingSeriesEntry,
     Settings,
     WatchlistEntry,
 )
@@ -270,9 +273,82 @@ def _sync_cross_rate_pair(
     return 1
 
 
+def _sync_rolling_series(
+    entry: RollingSeriesEntry,
+    kalshi: KalshiClient,
+    frankfurter: FrankfurterClient,
+    yahoo: YahooFinanceClient,
+    now_ts: int,
+    today_str: str,
+    db: Database,
+    settings: Settings,
+) -> int:
+    """Sync the nearest active event from a rolling daily/weekly series into one continuous ticker."""
+    chosen_series = entry.series_candidates[0]
+    ev_markets: list[dict[str, Any]] = []
+    for series in entry.series_candidates:
+        _, mkts = _pick_nearest_active_event(kalshi.list_series_markets(series))
+        if mkts:
+            chosen_series = series
+            ev_markets = mkts
+            break
+
+    db.upsert_market(
+        {
+            "event_ticker": entry.event_ticker,
+            "series_ticker": chosen_series,
+            "title": entry.title,
+            "topic": entry.topic,
+            "source": "kalshi",
+            "market_type": "price_buckets",
+            "status": "active" if ev_markets else "waiting",
+            "close_time": ev_markets[0].get("close_time") if ev_markets else None,
+            "result_value": None,
+        }
+    )
+
+    if not ev_markets:
+        logger.info("No active Kalshi event for rolling series %s (%s)", entry.event_ticker, entry.series_candidates)
+        return 0
+
+    res = compute_implied_price(
+        [quote_from_market(m) for m in ev_markets],
+        low_liq_volume_threshold=settings.low_liquidity_volume_threshold,
+        wide_spread_threshold=settings.wide_spread_threshold,
+    )
+    if res is None:
+        return 0
+
+    actual_value: float | None = None
+    if entry.spot_source == "yahoo":
+        actual_value = yahoo.get_spot_price(entry.spot_symbol)
+    elif entry.spot_source == "frankfurter" and "/" in entry.spot_symbol:
+        base, quote = entry.spot_symbol.split("/", 1)
+        actual_value = frankfurter.get_latest_rate(base, quote)
+
+    db.upsert_snapshot(
+        {
+            "date_str": today_str,
+            "ts": now_ts,
+            "source": "kalshi",
+            "topic": entry.topic,
+            "event_ticker": entry.event_ticker,
+            "implied_value": res.implied_value,
+            "actual_value": actual_value,
+            "volume": res.total_volume,
+            "avg_spread": res.avg_spread,
+            "low_liquidity": res.low_liquidity,
+            "raw_prob_sum": res.raw_prob_sum,
+        }
+    )
+    return 1
+
+
 def _sync_indirect_signals(
     kalshi: KalshiClient,
     coingecko: CoinGeckoClient,
+    frankfurter: FrankfurterClient,
+    yahoo: YahooFinanceClient,
     today_str: str,
     db: Database,
     settings: Settings,
@@ -354,30 +430,35 @@ def _sync_indirect_signals(
                     if fx_dir == "up"
                     else "Pressures AUD/INR" if fx_dir == "down" else "Neutral for AUD/INR"
                 )
-                db.upsert_signal(
-                    {
-                        "topic": "ETH",
-                        "signal_key": "fed_decision",
-                        "date_str": today_str,
-                        "label": fed_label,
-                        "reading_text": reading,
-                        "impact_text": eth_imp,
-                        "impact_direction": eth_dir,
-                        "raw_value": float(cut_pct),
-                    }
+                usdinr_dir = "down" if cut_pct >= 40 else "up" if hike_pct >= 30 else "neutral"
+                usdinr_imp = (
+                    "Cuts ease USD/INR"
+                    if usdinr_dir == "down"
+                    else "Hikes lift USD/INR" if usdinr_dir == "up" else "Neutral for USD/INR"
                 )
-                db.upsert_signal(
-                    {
-                        "topic": "AUD/INR",
-                        "signal_key": "fed_decision",
-                        "date_str": today_str,
-                        "label": fed_label,
-                        "reading_text": reading,
-                        "impact_text": fx_imp,
-                        "impact_direction": fx_dir,
-                        "raw_value": float(cut_pct),
-                    }
+                oil_imp = (
+                    "Rate cuts support oil demand"
+                    if eth_dir == "up"
+                    else "High rates cool oil demand" if eth_dir == "down" else "Steady demand outlook"
                 )
+                for topic, imp, d_dir in (
+                    ("ETH", eth_imp, eth_dir),
+                    ("AUD/INR", fx_imp, fx_dir),
+                    ("USD/INR", usdinr_imp, usdinr_dir),
+                    ("WTI Oil", oil_imp, eth_dir),
+                ):
+                    db.upsert_signal(
+                        {
+                            "topic": topic,
+                            "signal_key": "fed_decision",
+                            "date_str": today_str,
+                            "label": fed_label,
+                            "reading_text": reading,
+                            "impact_text": imp,
+                            "impact_direction": d_dir,
+                            "raw_value": float(cut_pct),
+                        }
+                    )
     except Exception:
         logger.warning("Failed syncing KXFEDDECISION signal", exc_info=True)
 
@@ -401,9 +482,17 @@ def _sync_indirect_signals(
                     if val <= 0.2
                     else "Keeps Fed pressure on" if val >= 0.35 else "Steady rate outlook"
                 )
+                usdinr_dir = "down" if val <= 0.2 else "up" if val >= 0.35 else "neutral"
+                usdinr_imp = (
+                    "Cooling CPI eases USD/INR"
+                    if usdinr_dir == "down"
+                    else "Hot CPI lifts USD/INR" if usdinr_dir == "up" else "Steady rate outlook"
+                )
                 for topic, imp, d_dir in (
                     ("ETH", eth_imp, eth_dir),
-                    ("AUD/INR", fx_imp, "up" if val <= 0.2 else "down" if val >= 0.35 else "neutral"),
+                    ("AUD/INR", fx_imp, eth_dir),
+                    ("USD/INR", usdinr_imp, usdinr_dir),
+                    ("WTI Oil", fx_imp, eth_dir),
                 ):
                     db.upsert_signal(
                         {
@@ -420,7 +509,7 @@ def _sync_indirect_signals(
     except Exception:
         logger.warning("Failed syncing KXCPI signal", exc_info=True)
 
-    # 4. US Crude Oil Supply (for AUD/INR)
+    # 4. US Crude Oil Supply (for AUD/INR & WTI Oil)
     try:
         _, oil_mkts = _pick_nearest_active_event(kalshi.list_series_markets("KXEIACRUDEW"))
         if oil_mkts:
@@ -434,20 +523,78 @@ def _sync_indirect_signals(
             oil_label = f"US Crude Supply · {oil_dt}" if oil_dt else "US Crude Supply"
             oil_res = compute_implied_price([quote_from_market(m) for m in oil_mkts])
             if oil_res is not None:
+                for topic, imp in (
+                    ("AUD/INR", "Higher oil can weaken INR"),
+                    ("WTI Oil", "Inventory levels drive crude"),
+                ):
+                    db.upsert_signal(
+                        {
+                            "topic": topic,
+                            "signal_key": "crude_oil",
+                            "date_str": today_str,
+                            "label": oil_label,
+                            "reading_text": f"{oil_res.implied_value:.1f}M barrels",
+                            "impact_text": imp,
+                            "impact_direction": "neutral",
+                            "raw_value": oil_res.implied_value,
+                        }
+                    )
+    except Exception:
+        logger.warning("Failed syncing KXEIACRUDEW signal", exc_info=True)
+
+    # 5. WTI Crude Oil Outlook (combines Oil prediction with USD/INR & AUD/INR)
+    try:
+        _, wti_mkts = _pick_nearest_active_event(kalshi.list_series_markets("KXWTI"))
+        if not wti_mkts:
+            _, wti_mkts = _pick_nearest_active_event(kalshi.list_series_markets("KXWTIW"))
+        wti_res = compute_implied_price(
+            [quote_from_market(m) for m in wti_mkts],
+            low_liq_volume_threshold=settings.low_liquidity_volume_threshold,
+            wide_spread_threshold=settings.wide_spread_threshold,
+        )
+        wti_spot = yahoo.get_spot_price("CL=F")
+        usdinr_spot = frankfurter.get_latest_rate("USD", "INR")
+        if wti_res is not None:
+            inr_per_bbl = (
+                f" (₹{wti_res.implied_value * usdinr_spot:,.0f}/bbl)"
+                if usdinr_spot
+                else ""
+            )
+            diff_pct = (
+                (wti_res.implied_value - wti_spot) / wti_spot * 100.0
+                if wti_spot
+                else 0.0
+            )
+            direction = "up" if diff_pct >= 1.0 else "down" if diff_pct <= -1.0 else "neutral"
+            usdinr_imp = (
+                "Higher oil pressures INR weaker"
+                if direction == "up"
+                else "Lower oil eases INR pressure"
+                if direction == "down"
+                else "Steady oil · India imports ~85% in USD"
+            )
+            audinr_imp = (
+                "Higher oil can weaken INR"
+                if direction == "up"
+                else "Lower oil eases INR pressure"
+                if direction == "down"
+                else "Steady oil · neutral for INR"
+            )
+            for topic, imp in (("USD/INR", usdinr_imp), ("AUD/INR", audinr_imp)):
                 db.upsert_signal(
                     {
-                        "topic": "AUD/INR",
-                        "signal_key": "crude_oil",
+                        "topic": topic,
+                        "signal_key": "oil_outlook",
                         "date_str": today_str,
-                        "label": oil_label,
-                        "reading_text": f"{oil_res.implied_value:.1f}M barrels",
-                        "impact_text": "Higher oil can weaken INR",
-                        "impact_direction": "neutral",
-                        "raw_value": oil_res.implied_value,
+                        "label": "WTI Crude Oil · Kalshi",
+                        "reading_text": f"${wti_res.implied_value:,.2f}/bbl{inr_per_bbl}",
+                        "impact_text": imp,
+                        "impact_direction": direction,
+                        "raw_value": wti_res.implied_value,
                     }
                 )
     except Exception:
-        logger.warning("Failed syncing KXEIACRUDEW signal", exc_info=True)
+        logger.warning("Failed syncing KXWTI oil_outlook signal", exc_info=True)
 
 
 def run_weekly_insights(db: Database, settings: Settings, force: bool = False) -> dict[str, Any]:
@@ -532,6 +679,7 @@ def run_daily_collection(db: Database, settings: Settings) -> dict[str, Any]:
     kalshi = KalshiClient(settings.kalshi_api_base_url)
     coingecko = CoinGeckoClient(settings.coingecko_api_key)
     frankfurter = FrankfurterClient()
+    yahoo = YahooFinanceClient()
 
     events_synced = 0
     snapshots_written = 0
@@ -594,9 +742,26 @@ def run_daily_collection(db: Database, settings: Settings) -> dict[str, Any]:
                 events_synced += 1
                 snapshots_written += written
 
+        for entry in CURATED_ROLLING_SERIES:
+            written = _sync_rolling_series(
+                entry=entry,
+                kalshi=kalshi,
+                frankfurter=frankfurter,
+                yahoo=yahoo,
+                now_ts=now_ts,
+                today_str=today_str,
+                db=db,
+                settings=settings,
+            )
+            if written:
+                events_synced += 1
+                snapshots_written += written
+
         _sync_indirect_signals(
             kalshi=kalshi,
             coingecko=coingecko,
+            frankfurter=frankfurter,
+            yahoo=yahoo,
             today_str=today_str,
             db=db,
             settings=settings,
@@ -632,3 +797,4 @@ def run_daily_collection(db: Database, settings: Settings) -> dict[str, Any]:
         kalshi.close()
         coingecko.close()
         frankfurter.close()
+        yahoo.close()

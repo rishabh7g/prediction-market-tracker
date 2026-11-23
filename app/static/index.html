@@ -103,18 +103,22 @@
     let selectedTicker = null;
     let currentTopic = "ETH";
 
-    const isInr = () => currentTopic === "AUD/INR";
+    const TOPIC_META = {
+      "AUD/INR": { prefix: "₹", decimals: 2, isFx: true, shortName: "AUD to INR", fullTitle: "AUD to INR Exchange Rate" },
+      "USD/INR": { prefix: "₹", decimals: 2, isFx: true, shortName: "USD to INR", fullTitle: "USD to INR Exchange Rate" },
+      "WTI Oil": { prefix: "$", decimals: 2, isFx: false, shortName: "WTI Oil", fullTitle: "WTI Crude Oil ($/bbl)" },
+      "ETH": { prefix: "$", decimals: 0, isFx: false, shortName: "Ethereum (ETH)", fullTitle: "Ethereum (ETH) — Year-End 2026" },
+    };
+
+    const getTopicMeta = (topic) => TOPIC_META[topic] || { prefix: "$", decimals: 2, isFx: false, shortName: topic, fullTitle: topic };
+    const isInr = () => getTopicMeta(currentTopic).isFx;
 
     function friendlyName(market) {
-      if (market.topic === "AUD/INR") return "AUD to INR";
-      if (market.topic === "ETH") return "Ethereum (ETH)";
-      return market.title || market.topic;
+      return TOPIC_META[market.topic]?.shortName || market.title || market.topic;
     }
 
     function friendlyFullTitle(market) {
-      if (market.topic === "AUD/INR") return "AUD to INR Exchange Rate";
-      if (market.topic === "ETH") return "Ethereum (ETH) — Year-End 2026";
-      return market.title || market.topic;
+      return TOPIC_META[market.topic]?.fullTitle || market.title || market.topic;
     }
 
     function formatHumanDate(dateStr) {
@@ -127,12 +131,10 @@
       return d.toLocaleDateString(undefined, { day: "numeric", month: "short", timeZone: "UTC" });
     }
 
-    function fmtValue(v) {
+    function fmtValue(v, topic = currentTopic) {
       if (v === null || v === undefined) return "—";
-      if (isInr()) {
-        return "₹" + Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-      }
-      return "$" + Number(v).toLocaleString(undefined, { maximumFractionDigits: 0 });
+      const { prefix, decimals } = getTopicMeta(topic);
+      return prefix + Number(v).toLocaleString(undefined, { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
     }
 
     function isLongHorizonMarket(market) {
@@ -205,8 +207,8 @@
         return;
       }
 
-      // A3: Calibrated closeness bands (tighter for daily FX)
-      const [tightBand, midBand] = isInr() ? [0.5, 1.5] : [5.0, 15.0];
+      // A3: Calibrated closeness bands (tighter for daily FX & Oil)
+      const [tightBand, midBand] = isInr() ? [0.5, 1.5] : currentTopic === "WTI Oil" ? [1.5, 5.0] : [5.0, 15.0];
       if (absPct <= tightBand) {
         badge.textContent = `Very Close (within ${absPct.toFixed(1)}%)`;
         badge.className = "badge badge-green";
@@ -218,7 +220,7 @@
         badge.className = "badge badge-red";
       }
 
-      const thresholdSpotOn = isInr() ? 0.05 : 1;
+      const thresholdSpotOn = isInr() || currentTopic === "WTI Oil" ? 0.05 : 1;
       const direction = Math.abs(diff) < thresholdSpotOn ? "spot on" : diff > 0 ? "higher" : "lower";
       sentence.textContent =
         direction === "spot on"
@@ -438,8 +440,7 @@
       const tbody = document.getElementById("details-table");
       tbody.innerHTML = "";
       for (const m of markets) {
-        const prefix = m.topic === "AUD/INR" ? "₹" : "$";
-        const decimals = m.topic === "AUD/INR" ? 2 : 0;
+        const { prefix, decimals } = getTopicMeta(m.topic);
         const fmtRowVal = (v) =>
           v === null || v === undefined ? "—" : prefix + Number(v).toLocaleString(undefined, { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
         const fmtRowSigned = (v) =>

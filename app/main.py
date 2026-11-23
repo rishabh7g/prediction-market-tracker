@@ -53,6 +53,8 @@ async def lifespan(_app: FastAPI):
         ),
         id="daily_kalshi_sync",
         replace_existing=True,
+        misfire_grace_time=None,
+        coalesce=True,
     )
     if settings.gemini_interval_days > 0:
         scheduler.add_job(
@@ -64,6 +66,8 @@ async def lifespan(_app: FastAPI):
             ),
             id="gemini_insights",
             replace_existing=True,
+            misfire_grace_time=None,
+            coalesce=True,
         )
         logger.info(
             "Scheduled Gemini insights check at %02d:%02d UTC (every %d days)",

@@ -37,6 +37,18 @@ class CrossRateEntry:
 
 
 @dataclass(frozen=True)
+class RollingSeriesEntry:
+    """A rolling daily/weekly Kalshi series tracked under one continuous event_ticker."""
+
+    event_ticker: str
+    title: str
+    topic: str
+    series_candidates: tuple[str, ...]
+    spot_source: str  # "yahoo" or "frankfurter"
+    spot_symbol: str  # e.g. "CL=F" or "USD/INR"
+
+
+@dataclass(frozen=True)
 class Settings:
     """Runtime settings loaded from environment variables."""
 
@@ -99,5 +111,24 @@ CURATED_CROSS_RATES: list[CrossRateEntry] = [
         leg2_series="KXUSDINRAD",
         base_currency="AUD",
         quote_currency="INR",
+    ),
+]
+
+CURATED_ROLLING_SERIES: list[RollingSeriesEntry] = [
+    RollingSeriesEntry(
+        event_ticker="KALSHI-WTI-DAILY",
+        title="WTI Crude Oil ($/bbl)",
+        topic="WTI Oil",
+        series_candidates=("KXWTI", "KXWTIW"),
+        spot_source="yahoo",
+        spot_symbol="CL=F",
+    ),
+    RollingSeriesEntry(
+        event_ticker="KALSHI-USDINR-DAILY",
+        title="USD to INR Exchange Rate",
+        topic="USD/INR",
+        series_candidates=("KXUSDINRAD", "KXUSDINRAW"),
+        spot_source="frankfurter",
+        spot_symbol="USD/INR",
     ),
 ]
