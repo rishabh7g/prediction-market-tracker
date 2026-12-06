@@ -97,6 +97,18 @@
   </main>
 
   <script>
+    const STATIC_MODE =
+      document.querySelector('meta[name="tracker-static-mode"]')?.content === "true";
+    const apiPath = {
+      health: () => (STATIC_MODE ? "./data/health.json" : "/api/health"),
+      markets: () => (STATIC_MODE ? "./data/markets.json" : "/api/markets"),
+      snapshots: (ticker) =>
+        STATIC_MODE
+          ? `./data/markets/${encodeURIComponent(ticker)}.json`
+          : `/api/markets/${encodeURIComponent(ticker)}/snapshots`,
+      scorecard: () => (STATIC_MODE ? "./data/scorecard.json" : "/api/scorecard"),
+    };
+
     let chartInstance = null;
     let marketsCache = [];
     let scorecardCache = null;
@@ -105,7 +117,6 @@
 
     const TOPIC_META = {
       "AUD/INR": { prefix: "₹", decimals: 2, isFx: true, shortName: "AUD to INR", fullTitle: "AUD to INR Exchange Rate" },
-      "USD/INR": { prefix: "₹", decimals: 2, isFx: true, shortName: "USD to INR", fullTitle: "USD to INR Exchange Rate" },
       "WTI Oil": { prefix: "$", decimals: 2, isFx: false, shortName: "WTI Oil", fullTitle: "WTI Crude Oil ($/bbl)" },
       "ETH": { prefix: "$", decimals: 0, isFx: false, shortName: "Ethereum (ETH)", fullTitle: "Ethereum (ETH) — Year-End 2026" },
     };
@@ -247,7 +258,7 @@
     }
 
     async function loadHealth() {
-      const res = await fetch("/api/health", { cache: "no-store" });
+      const res = await fetch(apiPath.health(), { cache: "no-store" });
       const data = await res.json();
       const el = document.getElementById("sync-status");
       if (data.latest_run) {
@@ -259,7 +270,7 @@
     }
 
     async function loadMarkets() {
-      const res = await fetch("/api/markets", { cache: "no-store" });
+      const res = await fetch(apiPath.markets(), { cache: "no-store" });
       const data = await res.json();
       marketsCache = data.markets || [];
       if (!marketsCache.length) {
@@ -274,7 +285,7 @@
     }
 
     async function loadSnapshots(eventTicker) {
-      const res = await fetch(`/api/markets/${encodeURIComponent(eventTicker)}/snapshots`, { cache: "no-store" });
+      const res = await fetch(apiPath.snapshots(eventTicker), { cache: "no-store" });
       if (!res.ok) return;
       const { market, snapshots, signals, weekly_insight } = await res.json();
       currentTopic = market.topic || "ETH";
@@ -417,7 +428,7 @@
     }
 
     async function loadScorecard() {
-      const res = await fetch("/api/scorecard");
+      const res = await fetch(apiPath.scorecard(), { cache: "no-store" });
       scorecardCache = await res.json();
 
       const markets = scorecardCache.markets || [];
@@ -466,13 +477,15 @@
       const errBanner = document.getElementById("error-banner");
       errBanner.classList.add("hidden");
       btn.disabled = true;
-      btn.textContent = "Syncing...";
+      btn.textContent = STATIC_MODE ? "Refreshing..." : "Syncing...";
       try {
-        const res = await fetch("/api/sync", { method: "POST" });
-        const data = await res.json();
-        if (!res.ok || data.status === "error") {
-          errBanner.textContent = data.message || "Could not refresh data right now. Please try again.";
-          errBanner.classList.remove("hidden");
+        if (!STATIC_MODE) {
+          const res = await fetch("/api/sync", { method: "POST" });
+          const data = await res.json();
+          if (!res.ok || data.status === "error") {
+            errBanner.textContent = data.message || "Could not refresh data right now. Please try again.";
+            errBanner.classList.remove("hidden");
+          }
         }
         await refreshAll();
       } catch (_err) {

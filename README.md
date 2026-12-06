@@ -32,3 +32,15 @@ Then open `http://localhost:8000` (or `http://<raspberry-pi-ip>:8000`) in your b
 ```bash
 pytest
 ```
+
+## GitHub Pages Hosting (Pi Collector + Static UI)
+
+You can run the collector on your Raspberry Pi and host the dashboard publicly on GitHub Pages:
+
+1. **Export static site + JSON from SQLite:**
+   ```bash
+   python3 -m app.exporter --output-dir ./docs
+   ```
+   Add `--push` to automatically commit and push `docs/` changes to GitHub.
+2. **Auto-export after scheduled runs:** Set `STATIC_EXPORT_DIR=./docs` (and optionally `GIT_AUTO_PUSH=true`) in `.env`.
+3. **Enable GitHub Pages:** In your GitHub repo **Settings → Pages**, set Source to **Deploy from a branch** → `main` → `/docs`.

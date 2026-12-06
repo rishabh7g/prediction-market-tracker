@@ -7,7 +7,11 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-from dotenv import load_dotenv
+try:
+    from dotenv import load_dotenv
+except ImportError:  # pragma: no cover - optional outside Docker/venv
+    def load_dotenv(*_args, **_kwargs) -> bool:
+        return False
 
 load_dotenv()
 
@@ -65,6 +69,10 @@ class Settings:
     app_host: str
     app_port: int
     start_date_utc: str
+    static_export_dir: Path | None = None
+    git_auto_push: bool = False
+    git_remote: str = "origin"
+    git_branch: str = "main"
     low_liquidity_volume_threshold: float = 5000.0
     wide_spread_threshold: float = 0.05
 
@@ -89,6 +97,15 @@ def get_settings() -> Settings:
         app_host=os.getenv("APP_HOST", "0.0.0.0"),
         app_port=int(os.getenv("APP_PORT", "8000")),
         start_date_utc=os.getenv("TRACKER_START_DATE", today_utc),
+        static_export_dir=(
+            Path(os.getenv("STATIC_EXPORT_DIR", "").strip())
+            if os.getenv("STATIC_EXPORT_DIR", "").strip()
+            else None
+        ),
+        git_auto_push=os.getenv("GIT_AUTO_PUSH", "false").strip().lower()
+        in {"1", "true", "yes"},
+        git_remote=os.getenv("GIT_REMOTE", "origin").strip() or "origin",
+        git_branch=os.getenv("GIT_BRANCH", "main").strip() or "main",
     )
 
 
@@ -123,12 +140,13 @@ CURATED_ROLLING_SERIES: list[RollingSeriesEntry] = [
         spot_source="yahoo",
         spot_symbol="CL=F",
     ),
-    RollingSeriesEntry(
-        event_ticker="KALSHI-USDINR-DAILY",
-        title="USD to INR Exchange Rate",
-        topic="USD/INR",
-        series_candidates=("KXUSDINRAD", "KXUSDINRAW"),
-        spot_source="frankfurter",
-        spot_symbol="USD/INR",
-    ),
 ]
+
+
+def get_configured_topics() -> set[str]:
+    """Return the set of market topics currently enabled in curated config."""
+    return (
+        {e.topic for e in CURATED_WATCHLIST}
+        | {e.topic for e in CURATED_CROSS_RATES}
+        | {e.topic for e in CURATED_ROLLING_SERIES}
+    )

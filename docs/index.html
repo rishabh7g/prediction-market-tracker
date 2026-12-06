@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Prediction vs. Reality — Kalshi Tracker</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <meta name="theme-color" content="#020617" />
+  <meta name="tracker-static-mode" content="true" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
+  <link rel="stylesheet" href="./styles.css" />
+  <script src="./vendor/chart.umd.min.js"></script>
+</head>
+<body>
+  <main class="container">
+    <!-- Header with Tabs & Refresh -->
+    <header class="header">
+      <div>
+        <h1 class="title">Prediction vs. Reality</h1>
+        <p id="market-subtitle" class="subtitle">Loading...</p>
+      </div>
+      <div class="header-actions">
+        <div id="market-tabs" class="tabs" role="tablist" aria-label="Tracked markets"></div>
+        <button id="sync-btn" class="btn" onclick="triggerSync()">Refresh</button>
+      </div>
+    </header>
+
+    <div id="error-banner" class="error-banner hidden" role="alert"></div>
+
+    <!-- 1. Answer: Hero Verdict -->
+    <section class="card">
+      <div class="row-between">
+        <span id="verdict-badge" class="badge badge-muted">Checking...</span>
+        <span id="latest-date" class="muted"></span>
+      </div>
+
+      <p id="verdict-sentence" class="verdict-text">Loading latest comparison...</p>
+
+      <div class="grid-2">
+        <div class="stat-box">
+          <p id="label-implied" class="stat-label stat-label-indigo">Kalshi Predicts</p>
+          <p id="hero-implied" class="stat-value">—</p>
+        </div>
+        <div class="stat-box">
+          <p id="label-actual" class="stat-label stat-label-green">Actual Price</p>
+          <p id="hero-actual" class="stat-value">—</p>
+        </div>
+      </div>
+
+      <p id="track-record" class="track-record"></p>
+    </section>
+
+    <!-- 2. Why: Market Takeaway (hidden when low liquidity or unavailable) -->
+    <section id="insight-section" class="card card-accent hidden">
+      <div class="row-between">
+        <h2 class="section-title takeaway-title">Market Takeaway</h2>
+        <span id="insight-week" class="muted"></span>
+      </div>
+      <p id="insight-catalyst" class="takeaway-body"></p>
+      <p id="insight-distribution" class="takeaway-sub"></p>
+    </section>
+
+    <!-- 3. Trend: Clean 2-Line Chart -->
+    <section class="card">
+      <div class="row-between">
+        <h2 class="section-title">Over Time</h2>
+        <span id="chart-note" class="muted">Daily</span>
+      </div>
+      <div class="chart-wrap">
+        <canvas id="price-chart"></canvas>
+      </div>
+    </section>
+
+    <!-- 4. Drivers: What's Behind This? -->
+    <section id="signals-section" class="hidden">
+      <div class="row-between" style="margin-bottom: 0.65rem;">
+        <h2 class="section-title">What's Behind This?</h2>
+        <span class="muted">Related market signals</span>
+      </div>
+      <div id="signals-grid" class="grid-3"></div>
+    </section>
+
+    <!-- Collapsed Details -->
+    <details class="card">
+      <summary>More details</summary>
+      <div style="margin-top: 0.85rem;">
+        <div id="sync-status" class="muted"></div>
+        <div style="overflow-x: auto;">
+          <table>
+            <thead id="details-head"></thead>
+            <tbody id="details-table"></tbody>
+          </table>
+        </div>
+      </div>
+    </details>
+  </main>
+
+  <script>
+    const STATIC_MODE =
+      document.querySelector('meta[name="tracker-static-mode"]')?.content === "true";
+    const apiPath = {
+      health: () => (STATIC_MODE ? "./data/health.json" : "/api/health"),
+      markets: () => (STATIC_MODE ? "./data/markets.json" : "/api/markets"),
+      snapshots: (ticker) =>
+        STATIC_MODE
+          ? `./data/markets/${encodeURIComponent(ticker)}.json`
+          : `/api/markets/${encodeURIComponent(ticker)}/snapshots`,
+      scorecard: () => (STATIC_MODE ? "./data/scorecard.json" : "/api/scorecard"),
+    };
+
+    let chartInstance = null;
+    let marketsCache = [];
+    let scorecardCache = null;
+    let selectedTicker = null;
+    let currentTopic = "ETH";
+
+    const TOPIC_META = {
+      "AUD/INR": { prefix: "₹", decimals: 2, isFx: true, shortName: "AUD to INR", fullTitle: "AUD to INR Exchange Rate" },
+      "WTI Oil": { prefix: "$", decimals: 2, isFx: false, shortName: "WTI Oil", fullTitle: "WTI Crude Oil ($/bbl)" },
+      "ETH": { prefix: "$", decimals: 0, isFx: false, shortName: "Ethereum (ETH)", fullTitle: "Ethereum (ETH) — Year-End 2026" },
+    };
+
+    const getTopicMeta = (topic) => TOPIC_META[topic] || { prefix: "$", decimals: 2, isFx: false, shortName: topic, fullTitle: topic };
+    const isInr = () => getTopicMeta(currentTopic).isFx;
+
+    function friendlyName(market) {
+      return TOPIC_META[market.topic]?.shortName || market.title || market.topic;
+    }
+
+    function friendlyFullTitle(market) {
+      return TOPIC_META[market.topic]?.fullTitle || market.title || market.topic;
+    }
+
+    function formatHumanDate(dateStr) {
+      if (!dateStr) return "";
+      const todayUtc = new Date().toISOString().slice(0, 10);
+      const yestUtc = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+      if (dateStr === todayUtc) return "Today";
+      if (dateStr === yestUtc) return "Yesterday";
+      const d = new Date(dateStr + "T00:00:00Z");
+      return d.toLocaleDateString(undefined, { day: "numeric", month: "short", timeZone: "UTC" });
+    }
+
+    function fmtValue(v, topic = currentTopic) {
+      if (v === null || v === undefined) return "—";
+      const { prefix, decimals } = getTopicMeta(topic);
+      return prefix + Number(v).toLocaleString(undefined, { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+    }
+
+    function isLongHorizonMarket(market) {
+      if (!market || market.status === "settled" || !market.close_time) return false;
+      const daysToClose = (new Date(market.close_time).getTime() - Date.now()) / 86400000;
+      return daysToClose > 7;
+    }
+
+    function setVerdict(market, latest) {
+      const badge = document.getElementById("verdict-badge");
+      const sentence = document.getElementById("verdict-sentence");
+      const impliedEl = document.getElementById("hero-implied");
+      const actualEl = document.getElementById("hero-actual");
+      const dateEl = document.getElementById("latest-date");
+
+      document.getElementById("label-actual").textContent = isInr() ? "Actual Rate" : "Actual Price Today";
+      document.getElementById("label-implied").textContent = isLongHorizonMarket(market)
+        ? "Kalshi Year-End Target"
+        : "Kalshi Predicts";
+
+      if (!latest || latest.implied_value == null || latest.actual_value == null || latest.actual_value === 0) {
+        impliedEl.textContent = "—";
+        actualEl.textContent = "—";
+        dateEl.textContent = "";
+        badge.textContent = "Waiting for data";
+        badge.className = "badge badge-muted";
+        sentence.textContent = "Click Refresh to fetch today's prediction and actual price.";
+        return;
+      }
+
+      const implied = latest.implied_value;
+      const actual = latest.actual_value;
+      impliedEl.textContent = fmtValue(implied);
+      actualEl.textContent = fmtValue(actual);
+
+      const todayUtc = new Date().toISOString().slice(0, 10);
+      const dateLabel = formatHumanDate(latest.date_str);
+      dateEl.textContent =
+        latest.date_str !== todayUtc && !isLongHorizonMarket(market)
+          ? `Latest: ${dateLabel} (awaiting next session)`
+          : `Updated ${dateLabel}`;
+
+      // A2: Never show a closeness verdict when trading is too thin
+      if (latest.low_liquidity) {
+        badge.textContent = "Not Enough Trading";
+        badge.className = "badge badge-amber";
+        sentence.textContent = "Too few trades on Kalshi right now to form a reliable prediction.";
+        return;
+      }
+
+      const diff = implied - actual;
+      const absPct = Math.abs(diff / actual) * 100;
+
+      // A1: Long-horizon active market (e.g. ETH Jan 1, 2027) -> Outlook, not Accuracy error
+      if (isLongHorizonMarket(market)) {
+        const closeDate = new Date(market.close_time).toLocaleDateString(undefined, {
+          day: "numeric",
+          month: "short",
+          year: "numeric",
+          timeZone: "UTC",
+        });
+        const sign = diff >= 0 ? "+" : "-";
+        badge.textContent = `Market Outlook (${sign}${absPct.toFixed(1)}%)`;
+        badge.className = "badge badge-indigo";
+        const dirWord = Math.abs(diff) < 1 ? "in line with" : diff > 0 ? "higher than" : "lower than";
+        sentence.textContent =
+          Math.abs(diff) < 1
+            ? `Kalshi expects ${currentTopic} at ${fmtValue(implied)} on ${closeDate}, matching today's price.`
+            : `Kalshi expects ${currentTopic} at ${fmtValue(implied)} on ${closeDate} — ${fmtValue(Math.abs(diff))} ${dirWord} today's ${fmtValue(actual)}.`;
+        return;
+      }
+
+      // A3: Calibrated closeness bands (tighter for daily FX & Oil)
+      const [tightBand, midBand] = isInr() ? [0.5, 1.5] : currentTopic === "WTI Oil" ? [1.5, 5.0] : [5.0, 15.0];
+      if (absPct <= tightBand) {
+        badge.textContent = `Very Close (within ${absPct.toFixed(1)}%)`;
+        badge.className = "badge badge-green";
+      } else if (absPct <= midBand) {
+        badge.textContent = `Somewhat Close (${absPct.toFixed(1)}% off)`;
+        badge.className = "badge badge-amber";
+      } else {
+        badge.textContent = `Far Off (${absPct.toFixed(1)}% off)`;
+        badge.className = "badge badge-red";
+      }
+
+      const thresholdSpotOn = isInr() || currentTopic === "WTI Oil" ? 0.05 : 1;
+      const direction = Math.abs(diff) < thresholdSpotOn ? "spot on" : diff > 0 ? "higher" : "lower";
+      sentence.textContent =
+        direction === "spot on"
+          ? `Kalshi's prediction (${fmtValue(implied)}) matches today's actual ${currentTopic} (${fmtValue(actual)}).`
+          : `Kalshi predicts ${fmtValue(implied)} while actual ${currentTopic} is ${fmtValue(actual)} — ${fmtValue(Math.abs(diff))} ${direction}.`;
+    }
+
+    function renderTabs() {
+      const container = document.getElementById("market-tabs");
+      container.innerHTML = "";
+      for (const m of marketsCache) {
+        const btn = document.createElement("button");
+        btn.className = "tab" + (m.event_ticker === selectedTicker ? " active" : "");
+        btn.textContent = friendlyName(m);
+        btn.setAttribute("role", "tab");
+        btn.setAttribute("aria-selected", m.event_ticker === selectedTicker ? "true" : "false");
+        btn.onclick = () => {
+          selectedTicker = m.event_ticker;
+          renderTabs();
+          loadSnapshots(selectedTicker);
+        };
+        container.appendChild(btn);
+      }
+    }
+
+    async function loadHealth() {
+      const res = await fetch(apiPath.health(), { cache: "no-store" });
+      const data = await res.json();
+      const el = document.getElementById("sync-status");
+      if (data.latest_run) {
+        const dt = new Date(data.latest_run.ran_at).toLocaleString();
+        el.textContent = `Last synced: ${dt} · Tracking since ${formatHumanDate(data.start_date_utc)}`;
+      } else {
+        el.textContent = `Tracking since ${formatHumanDate(data.start_date_utc)}`;
+      }
+    }
+
+    async function loadMarkets() {
+      const res = await fetch(apiPath.markets(), { cache: "no-store" });
+      const data = await res.json();
+      marketsCache = data.markets || [];
+      if (!marketsCache.length) {
+        document.getElementById("market-subtitle").textContent = "No markets synced yet";
+        return;
+      }
+      if (!selectedTicker || !marketsCache.some((m) => m.event_ticker === selectedTicker)) {
+        selectedTicker = marketsCache[0].event_ticker;
+      }
+      renderTabs();
+      await loadSnapshots(selectedTicker);
+    }
+
+    async function loadSnapshots(eventTicker) {
+      const res = await fetch(apiPath.snapshots(eventTicker), { cache: "no-store" });
+      if (!res.ok) return;
+      const { market, snapshots, signals, weekly_insight } = await res.json();
+      currentTopic = market.topic || "ETH";
+
+      document.getElementById("market-subtitle").textContent = friendlyFullTitle(market);
+
+      const latest = snapshots.length ? snapshots[snapshots.length - 1] : null;
+      setVerdict(market, latest);
+      updateTrackRecord(market, snapshots);
+      renderChart(snapshots);
+
+      // Hide AI takeaway if liquidity is too thin so we never show AI text on noise
+      renderWeeklyInsight(latest && latest.low_liquidity ? null : weekly_insight);
+      renderSignals(signals || []);
+    }
+
+    function updateTrackRecord(market, snapshots) {
+      const el = document.getElementById("track-record");
+      if (!snapshots.length) {
+        el.textContent = "";
+        return;
+      }
+      const daysLabel = snapshots.length === 1 ? "1 day" : `${snapshots.length} days`;
+      if (isLongHorizonMarket(market)) {
+        const closeDate = new Date(market.close_time).toLocaleDateString(undefined, {
+          day: "numeric",
+          month: "short",
+          year: "numeric",
+          timeZone: "UTC",
+        });
+        el.textContent = `Tracking daily (${daysLabel} recorded) · Final accuracy scored on ${closeDate}.`;
+        return;
+      }
+      const sc = (scorecardCache?.markets || []).find((m) => m.event_ticker === market.event_ticker);
+      if (sc && sc.mae !== null && !(snapshots[snapshots.length - 1]?.low_liquidity)) {
+        el.textContent = `So far: within ${fmtValue(sc.mae)} (${sc.mape.toFixed(1)}%) on average over ${daysLabel}.`;
+      } else {
+        el.textContent = `Tracking daily (${daysLabel} recorded).`;
+      }
+    }
+
+    function renderChart(snapshots) {
+      const noteEl = document.getElementById("chart-note");
+      noteEl.textContent =
+        snapshots.length < 2
+          ? "Daily trend line appears after 2+ days"
+          : "Daily";
+
+      const ctx = document.getElementById("price-chart").getContext("2d");
+      const labels = snapshots.map((s) => formatHumanDate(s.date_str));
+      const implied = snapshots.map((s) => s.implied_value);
+      const actual = snapshots.map((s) => s.actual_value);
+
+      if (chartInstance) chartInstance.destroy();
+      chartInstance = new Chart(ctx, {
+        type: "line",
+        data: {
+          labels,
+          datasets: [
+            {
+              label: "Kalshi Prediction",
+              data: implied,
+              borderColor: "#818cf8",
+              backgroundColor: "rgba(129, 140, 248, 0.12)",
+              borderWidth: 2.5,
+              tension: 0.2,
+              pointRadius: 5,
+            },
+            {
+              label: isInr() ? "Actual Rate" : "Actual Price",
+              data: actual,
+              borderColor: "#34d399",
+              backgroundColor: "rgba(52, 211, 153, 0.12)",
+              borderWidth: 2.5,
+              tension: 0.2,
+              pointRadius: 5,
+            },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: "index", intersect: false },
+          plugins: {
+            legend: { labels: { color: "#cbd5e1", usePointStyle: true } },
+          },
+          scales: {
+            x: { ticks: { color: "#94a3b8" }, grid: { color: "rgba(51,65,85,0.35)" } },
+            y: {
+              ticks: {
+                color: "#cbd5e1",
+                callback: (v) => (isInr() ? "₹" : "$") + Number(v).toLocaleString(),
+              },
+              grid: { color: "rgba(51,65,85,0.35)" },
+            },
+          },
+        },
+      });
+    }
+
+    function renderSignals(signals) {
+      const sec = document.getElementById("signals-section");
+      const grid = document.getElementById("signals-grid");
+      grid.innerHTML = "";
+      if (!signals.length) {
+        sec.classList.add("hidden");
+        return;
+      }
+      sec.classList.remove("hidden");
+      for (const s of signals) {
+        const cls =
+          s.impact_direction === "up"
+            ? "text-up"
+            : s.impact_direction === "down"
+            ? "text-down"
+            : "text-neutral";
+        const arrow =
+          s.impact_direction === "up" ? "↑ " : s.impact_direction === "down" ? "↓ " : "• ";
+        const card = document.createElement("div");
+        card.className = "signal-card";
+        card.innerHTML = `
+          <p class="signal-label">${s.label}</p>
+          <p class="signal-reading">${s.reading_text}</p>
+          <p class="signal-impact ${cls}">${arrow}${s.impact_text}</p>
+        `;
+        grid.appendChild(card);
+      }
+    }
+
+    function renderWeeklyInsight(insight) {
+      const sec = document.getElementById("insight-section");
+      if (!insight) {
+        sec.classList.add("hidden");
+        return;
+      }
+      sec.classList.remove("hidden");
+      document.getElementById("insight-week").textContent = `Updated ${formatHumanDate(insight.week_str)}`;
+      document.getElementById("insight-catalyst").textContent = insight.catalyst_text;
+      document.getElementById("insight-distribution").textContent = insight.distribution_text;
+    }
+
+    async function loadScorecard() {
+      const res = await fetch(apiPath.scorecard(), { cache: "no-store" });
+      scorecardCache = await res.json();
+
+      const markets = scorecardCache.markets || [];
+      const has30 = markets.some((m) => m.checkpoints?.["30d"]?.diff !== undefined);
+      const has7 = markets.some((m) => m.checkpoints?.["7d"]?.diff !== undefined);
+      const has1 = markets.some((m) => m.checkpoints?.["1d"]?.diff !== undefined);
+
+      const head = document.getElementById("details-head");
+      head.innerHTML = `
+        <tr>
+          <th>Market</th>
+          <th>Days</th>
+          ${has30 ? "<th>30d Before</th>" : ""}
+          ${has7 ? "<th>7d Before</th>" : ""}
+          ${has1 ? "<th>1d Before</th>" : ""}
+          <th>Avg Difference</th>
+        </tr>
+      `;
+
+      const tbody = document.getElementById("details-table");
+      tbody.innerHTML = "";
+      for (const m of markets) {
+        const { prefix, decimals } = getTopicMeta(m.topic);
+        const fmtRowVal = (v) =>
+          v === null || v === undefined ? "—" : prefix + Number(v).toLocaleString(undefined, { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+        const fmtRowSigned = (v) =>
+          v === null || v === undefined ? "—" : `${v >= 0 ? "+" : "-"}${prefix}${Math.abs(v).toLocaleString(undefined, { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}`;
+        const fmtRowCp = (cp) =>
+          cp && cp.diff !== null ? `${fmtRowSigned(cp.diff)} (${cp.pct_diff.toFixed(1)}%)` : "—";
+
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td style="font-weight: 500; color: #fff;">${friendlyFullTitle(m)}</td>
+          <td>${m.snapshots_count}</td>
+          ${has30 ? `<td>${fmtRowCp(m.checkpoints?.["30d"])}</td>` : ""}
+          ${has7 ? `<td>${fmtRowCp(m.checkpoints?.["7d"])}</td>` : ""}
+          ${has1 ? `<td>${fmtRowCp(m.checkpoints?.["1d"])}</td>` : ""}
+          <td>${m.mae !== null ? `${fmtRowVal(m.mae)} (${m.mape?.toFixed(1)}%)` : "—"}</td>
+        `;
+        tbody.appendChild(tr);
+      }
+    }
+
+    async function triggerSync() {
+      const btn = document.getElementById("sync-btn");
+      const errBanner = document.getElementById("error-banner");
+      errBanner.classList.add("hidden");
+      btn.disabled = true;
+      btn.textContent = STATIC_MODE ? "Refreshing..." : "Syncing...";
+      try {
+        if (!STATIC_MODE) {
+          const res = await fetch("/api/sync", { method: "POST" });
+          const data = await res.json();
+          if (!res.ok || data.status === "error") {
+            errBanner.textContent = data.message || "Could not refresh data right now. Please try again.";
+            errBanner.classList.remove("hidden");
+          }
+        }
+        await refreshAll();
+      } catch (_err) {
+        errBanner.textContent = "Network error while refreshing. Check your connection and try again.";
+        errBanner.classList.remove("hidden");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Refresh";
+      }
+    }
+
+    async function refreshAll() {
+      await Promise.all([loadHealth(), loadScorecard()]);
+      await loadMarkets();
+    }
+
+    refreshAll();
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") {
+        refreshAll();
+      }
+    });
+
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("./sw.js").catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>
