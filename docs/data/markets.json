@@ -1,0 +1,28 @@
+{
+  "markets": [
+    {
+      "event_ticker": "KALSHI-WTI-DAILY",
+      "series_ticker": "KXWTI",
+      "title": "WTI Crude Oil ($/bbl)",
+      "topic": "WTI Oil",
+      "source": "kalshi",
+      "market_type": "price_buckets",
+      "status": "active",
+      "close_time": "2026-12-07T19:30:00Z",
+      "result_value": null,
+      "updated_at": "2026-12-06T00:05:35.128161+00:00"
+    },
+    {
+      "event_ticker": "KXETHY-27JAN0100",
+      "series_ticker": "KXETHY",
+      "title": "ETH price  on Jan 1, 2027?",
+      "topic": "ETH",
+      "source": "kalshi",
+      "market_type": "price_buckets",
+      "status": "active",
+      "close_time": "2027-01-01T05:00:00Z",
+      "result_value": null,
+      "updated_at": "2026-12-06T00:05:01.920012+00:00"
+    }
+  ]
+}
