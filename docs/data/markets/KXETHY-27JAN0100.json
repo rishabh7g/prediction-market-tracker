@@ -9,7 +9,7 @@
     "status": "active",
     "close_time": "2027-01-01T05:00:00Z",
     "result_value": null,
-    "updated_at": "2026-12-06T00:05:01.920012+00:00"
+    "updated_at": "2026-12-07T00:20:06.518869+00:00"
   },
   "snapshots": [
     {
@@ -295,35 +295,49 @@
     {
       "id": 248,
       "date_str": "2026-12-06",
-      "ts": 1796515500,
+      "ts": 1796533200,
       "source": "kalshi",
       "topic": "ETH",
       "event_ticker": "KXETHY-27JAN0100",
-      "implied_value": 1370.3129,
-      "actual_value": 1336.82,
-      "volume": 13035891.78,
-      "avg_spread": 0.0023,
+      "implied_value": 1435.3067,
+      "actual_value": 1328.5121789044906,
+      "volume": 139383.64,
+      "avg_spread": 0.0024,
       "low_liquidity": 0,
-      "raw_prob_sum": 0.9875
+      "raw_prob_sum": 0.999
+    },
+    {
+      "id": 271,
+      "date_str": "2026-12-07",
+      "ts": 1796602802,
+      "source": "kalshi",
+      "topic": "ETH",
+      "event_ticker": "KXETHY-27JAN0100",
+      "implied_value": 1533.9228,
+      "actual_value": 1431.04,
+      "volume": 13112019.47,
+      "avg_spread": 0.0077,
+      "low_liquidity": 0,
+      "raw_prob_sum": 1.039
     }
   ],
   "signals": [
     {
-      "id": 170,
+      "id": 180,
       "topic": "ETH",
       "signal_key": "btc_outlook",
-      "date_str": "2026-12-06",
+      "date_str": "2026-12-07",
       "label": "Bitcoin Outlook \u00b7 Year-End",
-      "reading_text": "$44,016 (+1.7% vs. today)",
+      "reading_text": "$47,254 (+1.6% vs. today)",
       "impact_text": "Neutral for ETH",
       "impact_direction": "neutral",
-      "raw_value": 44015.9255
+      "raw_value": 47253.8491
     },
     {
-      "id": 171,
+      "id": 181,
       "topic": "ETH",
       "signal_key": "fed_decision",
-      "date_str": "2026-12-06",
+      "date_str": "2026-12-07",
       "label": "Fed Rate Outlook \u00b7 Dec 2026",
       "reading_text": "97% hike \u00b7 2% hold",
       "impact_text": "Headwind for ETH",
@@ -331,23 +345,23 @@
       "raw_value": 1.0
     },
     {
-      "id": 174,
+      "id": 184,
       "topic": "ETH",
       "signal_key": "us_inflation",
-      "date_str": "2026-12-06",
+      "date_str": "2026-12-07",
       "label": "US Inflation \u00b7 Dec 2026",
       "reading_text": "-0.15% monthly rise",
       "impact_text": "Cooling prices help ETH",
       "impact_direction": "up",
-      "raw_value": -0.151
+      "raw_value": -0.1465
     }
   ],
   "weekly_insight": {
-    "id": 8,
+    "id": 10,
     "event_ticker": "KXETHY-27JAN0100",
-    "week_str": "2026-12-03",
-    "catalyst_text": "Prediction markets stayed slightly above Ethereum's actual price but drifted downward as looming interest rate hikes dampened broader enthusiasm across the crypto market.",
-    "distribution_text": "Most traders expect Ethereum to finish between $1,500 and $1,750 by year-end, with the next largest group betting on prices reaching up to $2,000.",
-    "created_at": "2026-12-03T00:15:10.990559+00:00"
+    "week_str": "2026-12-07",
+    "catalyst_text": "Predictions stayed higher than actual prices even as both dropped sharply due to widespread expectations of an upcoming Federal Reserve interest rate hike.",
+    "distribution_text": "Most traders are placing their bets between 1,250 and 1,750 dollars by year-end, with the largest share favoring the lower half of that range.",
+    "created_at": "2026-12-07T00:21:14.024359+00:00"
   }
 }

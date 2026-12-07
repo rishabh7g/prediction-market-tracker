@@ -10,7 +10,7 @@
       "status": "active",
       "close_time": "2026-12-07T19:30:00Z",
       "result_value": null,
-      "updated_at": "2026-12-06T00:05:35.128161+00:00"
+      "updated_at": "2026-12-07T00:20:38.453515+00:00"
     },
     {
       "event_ticker": "KXETHY-27JAN0100",
@@ -22,7 +22,7 @@
       "status": "active",
       "close_time": "2027-01-01T05:00:00Z",
       "result_value": null,
-      "updated_at": "2026-12-06T00:05:01.920012+00:00"
+      "updated_at": "2026-12-07T00:20:06.518869+00:00"
     }
   ]
 }

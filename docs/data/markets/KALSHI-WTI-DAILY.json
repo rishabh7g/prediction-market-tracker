@@ -9,7 +9,7 @@
     "status": "active",
     "close_time": "2026-12-07T19:30:00Z",
     "result_value": null,
-    "updated_at": "2026-12-06T00:05:35.128161+00:00"
+    "updated_at": "2026-12-07T00:20:38.453515+00:00"
   },
   "snapshots": [
     {
@@ -207,14 +207,28 @@
       "avg_spread": 0.0246,
       "low_liquidity": 0,
       "raw_prob_sum": 1.0
+    },
+    {
+      "id": 272,
+      "date_str": "2026-12-07",
+      "ts": 1796602802,
+      "source": "kalshi",
+      "topic": "WTI Oil",
+      "event_ticker": "KALSHI-WTI-DAILY",
+      "implied_value": 83.1375,
+      "actual_value": 83.16,
+      "volume": 29507.83,
+      "avg_spread": 0.0112,
+      "low_liquidity": 0,
+      "raw_prob_sum": 1.0
     }
   ],
   "signals": [
     {
-      "id": 173,
+      "id": 183,
       "topic": "WTI Oil",
       "signal_key": "fed_decision",
-      "date_str": "2026-12-06",
+      "date_str": "2026-12-07",
       "label": "Fed Rate Outlook \u00b7 Dec 2026",
       "reading_text": "97% hike \u00b7 2% hold",
       "impact_text": "High rates cool oil demand",
@@ -222,26 +236,26 @@
       "raw_value": 1.0
     },
     {
-      "id": 176,
+      "id": 186,
       "topic": "WTI Oil",
       "signal_key": "us_inflation",
-      "date_str": "2026-12-06",
+      "date_str": "2026-12-07",
       "label": "US Inflation \u00b7 Dec 2026",
       "reading_text": "-0.15% monthly rise",
       "impact_text": "Eases Fed hike pressure",
       "impact_direction": "up",
-      "raw_value": -0.151
+      "raw_value": -0.1465
     },
     {
-      "id": 178,
+      "id": 188,
       "topic": "WTI Oil",
       "signal_key": "crude_oil",
-      "date_str": "2026-12-06",
+      "date_str": "2026-12-07",
       "label": "US Crude Supply \u00b7 09 Dec",
       "reading_text": "422.7M barrels",
       "impact_text": "Inventory levels drive crude",
       "impact_direction": "neutral",
-      "raw_value": 422.705
+      "raw_value": 422.68
     }
   ],
   "weekly_insight": {
