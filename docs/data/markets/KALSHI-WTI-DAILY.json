@@ -7,9 +7,9 @@
     "source": "kalshi",
     "market_type": "price_buckets",
     "status": "active",
-    "close_time": "2026-12-07T19:30:00Z",
+    "close_time": "2026-12-08T19:30:00Z",
     "result_value": null,
-    "updated_at": "2026-12-07T00:20:38.453515+00:00"
+    "updated_at": "2026-12-08T00:20:38.907589+00:00"
   },
   "snapshots": [
     {
@@ -221,41 +221,55 @@
       "avg_spread": 0.0112,
       "low_liquidity": 0,
       "raw_prob_sum": 1.0
+    },
+    {
+      "id": 296,
+      "date_str": "2026-12-08",
+      "ts": 1796689202,
+      "source": "kalshi",
+      "topic": "WTI Oil",
+      "event_ticker": "KALSHI-WTI-DAILY",
+      "implied_value": 81.155,
+      "actual_value": 81.15,
+      "volume": 17221.7,
+      "avg_spread": 0.0139,
+      "low_liquidity": 0,
+      "raw_prob_sum": 1.0
     }
   ],
   "signals": [
     {
-      "id": 183,
+      "id": 193,
       "topic": "WTI Oil",
       "signal_key": "fed_decision",
-      "date_str": "2026-12-07",
+      "date_str": "2026-12-08",
       "label": "Fed Rate Outlook \u00b7 Dec 2026",
-      "reading_text": "97% hike \u00b7 2% hold",
+      "reading_text": "98% hike \u00b7 1% hold",
       "impact_text": "High rates cool oil demand",
       "impact_direction": "down",
       "raw_value": 1.0
     },
     {
-      "id": 186,
+      "id": 196,
       "topic": "WTI Oil",
       "signal_key": "us_inflation",
-      "date_str": "2026-12-07",
+      "date_str": "2026-12-08",
       "label": "US Inflation \u00b7 Dec 2026",
       "reading_text": "-0.15% monthly rise",
       "impact_text": "Eases Fed hike pressure",
       "impact_direction": "up",
-      "raw_value": -0.1465
+      "raw_value": -0.152
     },
     {
-      "id": 188,
+      "id": 198,
       "topic": "WTI Oil",
       "signal_key": "crude_oil",
-      "date_str": "2026-12-07",
+      "date_str": "2026-12-08",
       "label": "US Crude Supply \u00b7 09 Dec",
       "reading_text": "422.7M barrels",
       "impact_text": "Inventory levels drive crude",
       "impact_direction": "neutral",
-      "raw_value": 422.68
+      "raw_value": 422.695
     }
   ],
   "weekly_insight": {
