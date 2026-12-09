@@ -7,9 +7,9 @@
     "source": "kalshi",
     "market_type": "price_buckets",
     "status": "active",
-    "close_time": "2026-12-08T19:30:00Z",
+    "close_time": "2026-12-09T19:30:00Z",
     "result_value": null,
-    "updated_at": "2026-12-08T00:20:38.907589+00:00"
+    "updated_at": "2026-12-09T00:20:41.354332+00:00"
   },
   "snapshots": [
     {
@@ -235,14 +235,28 @@
       "avg_spread": 0.0139,
       "low_liquidity": 0,
       "raw_prob_sum": 1.0
+    },
+    {
+      "id": 321,
+      "date_str": "2026-12-09",
+      "ts": 1796775602,
+      "source": "kalshi",
+      "topic": "WTI Oil",
+      "event_ticker": "KALSHI-WTI-DAILY",
+      "implied_value": 82.165,
+      "actual_value": 82.15,
+      "volume": 7838.07,
+      "avg_spread": 0.0125,
+      "low_liquidity": 0,
+      "raw_prob_sum": 1.0
     }
   ],
   "signals": [
     {
-      "id": 193,
+      "id": 203,
       "topic": "WTI Oil",
       "signal_key": "fed_decision",
-      "date_str": "2026-12-08",
+      "date_str": "2026-12-09",
       "label": "Fed Rate Outlook \u00b7 Dec 2026",
       "reading_text": "98% hike \u00b7 1% hold",
       "impact_text": "High rates cool oil demand",
@@ -250,34 +264,34 @@
       "raw_value": 1.0
     },
     {
-      "id": 196,
+      "id": 206,
       "topic": "WTI Oil",
       "signal_key": "us_inflation",
-      "date_str": "2026-12-08",
+      "date_str": "2026-12-09",
       "label": "US Inflation \u00b7 Dec 2026",
-      "reading_text": "-0.15% monthly rise",
+      "reading_text": "-0.16% monthly rise",
       "impact_text": "Eases Fed hike pressure",
       "impact_direction": "up",
-      "raw_value": -0.152
+      "raw_value": -0.16
     },
     {
-      "id": 198,
+      "id": 208,
       "topic": "WTI Oil",
       "signal_key": "crude_oil",
-      "date_str": "2026-12-08",
+      "date_str": "2026-12-09",
       "label": "US Crude Supply \u00b7 09 Dec",
-      "reading_text": "422.7M barrels",
+      "reading_text": "423.8M barrels",
       "impact_text": "Inventory levels drive crude",
       "impact_direction": "neutral",
-      "raw_value": 422.695
+      "raw_value": 423.79
     }
   ],
   "weekly_insight": {
-    "id": 9,
+    "id": 11,
     "event_ticker": "KALSHI-WTI-DAILY",
-    "week_str": "2026-12-05",
-    "catalyst_text": "Kalshi predictions matched reality almost perfectly all week, mirroring oil's mid-week climb toward eighty-seven dollars before falling back to eighty-three dollars.",
-    "distribution_text": "Most traders are currently focusing their bets around eighty-three dollars a barrel as prices stabilize following the temporary mid-week price surge.",
-    "created_at": "2026-12-05T00:15:11.634294+00:00"
+    "week_str": "2026-12-09",
+    "catalyst_text": "Predictions closely matched reality as crude prices slid toward the low eighties on expectations that higher borrowing costs will soften global fuel demand.",
+    "distribution_text": "Traders are centering their bets around the low-eighties range, anticipating that oil prices will stabilize following the steady decline over the week.",
+    "created_at": "2026-12-09T00:21:16.158337+00:00"
   }
 }
