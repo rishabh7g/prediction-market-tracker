@@ -7,9 +7,9 @@
     "source": "kalshi",
     "market_type": "price_buckets",
     "status": "active",
-    "close_time": "2026-12-09T19:30:00Z",
+    "close_time": "2026-12-10T19:30:00Z",
     "result_value": null,
-    "updated_at": "2026-12-09T00:20:41.354332+00:00"
+    "updated_at": "2026-12-10T00:20:39.565884+00:00"
   },
   "snapshots": [
     {
@@ -249,41 +249,55 @@
       "avg_spread": 0.0125,
       "low_liquidity": 0,
       "raw_prob_sum": 1.0
+    },
+    {
+      "id": 347,
+      "date_str": "2026-12-10",
+      "ts": 1796862002,
+      "source": "kalshi",
+      "topic": "WTI Oil",
+      "event_ticker": "KALSHI-WTI-DAILY",
+      "implied_value": 82.195,
+      "actual_value": 82.27,
+      "volume": 10958.62,
+      "avg_spread": 0.0103,
+      "low_liquidity": 0,
+      "raw_prob_sum": 1.0
     }
   ],
   "signals": [
     {
-      "id": 203,
+      "id": 213,
       "topic": "WTI Oil",
       "signal_key": "fed_decision",
-      "date_str": "2026-12-09",
-      "label": "Fed Rate Outlook \u00b7 Dec 2026",
-      "reading_text": "98% hike \u00b7 1% hold",
+      "date_str": "2026-12-10",
+      "label": "Fed Rate Outlook \u00b7 Jan 2027",
+      "reading_text": "69% hike \u00b7 30% hold",
       "impact_text": "High rates cool oil demand",
       "impact_direction": "down",
       "raw_value": 1.0
     },
     {
-      "id": 206,
+      "id": 216,
       "topic": "WTI Oil",
       "signal_key": "us_inflation",
-      "date_str": "2026-12-09",
+      "date_str": "2026-12-10",
       "label": "US Inflation \u00b7 Dec 2026",
       "reading_text": "-0.16% monthly rise",
       "impact_text": "Eases Fed hike pressure",
       "impact_direction": "up",
-      "raw_value": -0.16
+      "raw_value": -0.1575
     },
     {
-      "id": 208,
+      "id": 218,
       "topic": "WTI Oil",
       "signal_key": "crude_oil",
-      "date_str": "2026-12-09",
-      "label": "US Crude Supply \u00b7 09 Dec",
-      "reading_text": "423.8M barrels",
+      "date_str": "2026-12-10",
+      "label": "US Crude Supply \u00b7 16 Dec",
+      "reading_text": "425.2M barrels",
       "impact_text": "Inventory levels drive crude",
       "impact_direction": "neutral",
-      "raw_value": 423.79
+      "raw_value": 425.215
     }
   ],
   "weekly_insight": {
