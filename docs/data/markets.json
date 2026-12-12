@@ -8,9 +8,9 @@
       "source": "kalshi",
       "market_type": "price_buckets",
       "status": "active",
-      "close_time": "2026-12-11T19:30:00Z",
+      "close_time": "2026-12-14T19:30:00Z",
       "result_value": null,
-      "updated_at": "2026-12-11T00:20:43.705337+00:00"
+      "updated_at": "2026-12-12T00:20:41.889171+00:00"
     },
     {
       "event_ticker": "KXETHY-27JAN0100",
@@ -22,7 +22,7 @@
       "status": "active",
       "close_time": "2027-01-01T05:00:00Z",
       "result_value": null,
-      "updated_at": "2026-12-11T00:20:05.607223+00:00"
+      "updated_at": "2026-12-12T00:20:07.782416+00:00"
     }
   ]
 }
